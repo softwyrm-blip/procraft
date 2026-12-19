@@ -163,6 +163,14 @@ private val HarmonyRadius = 149.dp
  */
 private val DiscSide = 284.dp
 
+/**
+ * How far in from the panel's left the full disc picker starts, so that it sits in the middle of
+ * the panel (the panel is 376 wide, the picker [DiscSide]): the same centring the harmony wheel
+ * gets. The picker used to be as wide as the panel less its margins, so a fixed inset was enough;
+ * a smaller picker has to be centred.
+ */
+private val DiscInset = (PanelWidth - DiscSide) / 2
+
 // The hue controls are not linear in hue: the core keeps the hues measured at evenly spaced
 // points along each (the classic slider's 25, the disc's ring's 49), for drawing them
 private val SliderHues = hueStops(HueControl.SLIDER).toFloatArray()
@@ -940,9 +948,9 @@ private fun rememberPickerPicture(key: Any, side: Int, p3: Boolean, make: (Int) 
 }
 
 /**
- * The disc picker, 300 square in the panel (240 compact, 364 as measured): a hue ring (radii 124 to
- * 182 of 364, scaled) with the hue scale running anticlockwise from the right, around the
- * saturation/brightness disc (radius 105 of 364, scaled).
+ * The disc picker, [DiscSide] square in the panel, centred in it (240 compact, 364 as measured): a
+ * hue ring (radii 124 to 182 of 364, scaled) with the hue scale running anticlockwise from the
+ * right, around the saturation/brightness disc (radius 105 of 364, scaled).
  */
 @Composable
 private fun Disc(c: ColorPick, compact: Boolean = false, short: Boolean = false, m: ModelColor? = null) {
@@ -978,8 +986,8 @@ private fun Disc(c: ColorPick, compact: Boolean = false, short: Boolean = false,
         Modifier.then(
             when {
                 compact -> Modifier.padding(start = 10.dp, top = 4.dp, bottom = 6.dp)
-                short -> Modifier.padding(start = 6.dp, bottom = 3.dp)
-                else -> Modifier.padding(start = 6.dp, top = 4.dp, bottom = 10.dp)
+                short -> Modifier.padding(start = DiscInset, bottom = 3.dp)
+                else -> Modifier.padding(start = DiscInset, top = 4.dp, bottom = 10.dp)
             },
         ).size(364.dp * k)
             .pointerInput(Unit) {
@@ -1160,8 +1168,8 @@ private fun ModelDisc(m: ModelColor, compact: Boolean, short: Boolean) {
             when {
                 compact -> Modifier.padding(start = 10.dp, top = 4.dp, bottom = 6.dp)
                 // HSY′'s sliders start 4 under the picker
-                short -> Modifier.padding(start = 6.dp, bottom = if (luma) 4.dp else 3.dp)
-                else -> Modifier.padding(start = 6.dp, top = 8.dp, bottom = if (luma) 4.dp else 17.dp)
+                short -> Modifier.padding(start = DiscInset, bottom = if (luma) 4.dp else 3.dp)
+                else -> Modifier.padding(start = DiscInset, top = 8.dp, bottom = if (luma) 4.dp else 17.dp)
             },
         ).size(364.dp * k)
             .pointerInput(model) {
