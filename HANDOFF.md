@@ -57,3 +57,11 @@
 1. `gh auth status`（或让用户 `gh auth login`，记得要 `workflow` scope：`gh auth refresh -h github.com -s workflow`）。
 2. `gh run list --repo softwyrm-blip/procraft --workflow theme-apk.yml --limit 3` 看最近构建是否成功。
 3. 如果失败，看日志修；成功则把最新 Release 的 APK 链接给用户，并指导：卸载官方版 → 安装 APK → 扳手 › Prefs › Theme 切主题。
+
+## 简体中文本地化（已做）
+
+- 官方 zh-Hans 目录原本缺 139 条 UI 文案，已全部补进 `crates/core/src/i18n/simplified_chinese.rs`（现 1961 条，`python tools/check_i18n.py --catalog --complete` 对 zh-Hans 零缺失）。
+- 新增 `android/app/src/main/res/values-b+zh+Hans/strings.xml`（最近作品小组件文案）。
+- 我们自加的 `Theme` / `Soft Blossom` / `Bluebell` 已译为「主题 / 奶油玫瑰 / 铃兰蓝」。
+- 如果上游以后也做了全汉化：冲突只会出现在 `simplified_chinese.rs`（数据文件）。解决原则：同一 key 上游已有译文就以上游为准（更贴合官方新文案），上游仍缺的保留我们的译文，去重后按 key 排序；可写脚本自动合并（以 key 为单位，上游优先）。代码逻辑零冲突。
+- 检查命令：`python tools/check_i18n.py --catalog --complete 2>&1 | grep simplified_chinese`（无输出即完整）。
