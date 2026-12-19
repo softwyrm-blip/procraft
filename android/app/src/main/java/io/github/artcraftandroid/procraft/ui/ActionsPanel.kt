@@ -209,6 +209,9 @@ fun ActionsPanel(vm: CanvasViewModel, arrowX: Dp, modifier: Modifier = Modifier)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var dialog by remember { mutableStateOf<Pair<String, String>?>(null) }
+    // a check of our releases under way, and what it found when there is a newer one
+    var checkingUpdate by remember { mutableStateOf(false) }
+    var updateFound by remember { mutableStateOf<UpdateResult.Newer?>(null) }
     var exportingVideo by remember { mutableStateOf(false) }
     // the plugin whose Remove was tapped on the Plugins tab, while it is asked about
     var removingPlugin by remember { mutableStateOf<PluginInfo?>(null) }
@@ -423,6 +426,20 @@ fun ActionsPanel(vm: CanvasViewModel, arrowX: Dp, modifier: Modifier = Modifier)
         else -> listOf(
             listOf(
                 Act(tr("About ProCraft")) { dialog = tr("ProCraft") to tr("Version {0}", versionName(context)) },
+                Act(tr("Check for updates"), value = if (checkingUpdate) tr("Checking…") else versionName(context)) {
+                    if (!checkingUpdate) {
+                        checkingUpdate = true
+                        scope.launch {
+                            val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { checkForUpdate(versionName(context)) }
+                            checkingUpdate = false
+                            when (result) {
+                                is UpdateResult.Latest -> dialog = tr("Check for updates") to tr("You're using the latest version ({0}).", versionName(context))
+                                is UpdateResult.Failed -> dialog = tr("Couldn't check for updates.") to result.reason
+                                is UpdateResult.Newer -> updateFound = result
+                            }
+                        }
+                    }
+                },
                 Act(tr("Licences")) { dialog = tr("Licences") to licences(context) },
             ),
             listOf(
@@ -648,6 +665,31 @@ fun ActionsPanel(vm: CanvasViewModel, arrowX: Dp, modifier: Modifier = Modifier)
             title = { Text(title) },
             text = { Text(text, modifier = Modifier.heightIn(max = 420.dp).kineticVerticalScroll(rememberScrollState())) },
             confirmButton = { TextButton(onClick = { dialog = null }) { Text(tr("Done")) } },
+        )
+    }
+    updateFound?.let { found ->
+        Alert(
+            found,
+            title = { tr("Update available") },
+            message = { r ->
+                val notes = r.notes.take(600)
+                if (notes.isEmpty()) tr("Version {0} is ready to download.", r.version)
+                else tr("Version {0} is ready to download.\n\n{1}", r.version, notes)
+            },
+            action = tr("Download"),
+            cancel = tr("Later"),
+            destructive = false,
+            onCancel = { updateFound = null },
+            onAction = { r ->
+                updateFound = null
+                val url = r.apkUrl.ifEmpty { "https://github.com/$UPDATE_REPO/releases" }
+                runCatching {
+                    context.startActivity(
+                        android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                }
+            },
         )
     }
 }
