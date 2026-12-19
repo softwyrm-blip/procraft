@@ -158,10 +158,10 @@ private val DiscRadius = 105.dp
 private val HarmonyRadius = 149.dp
 
 /**
- * The full disc picker's side in the panel: 300 instead of the measured 364, so the hue ring
+ * The full disc picker's side in the panel: 284 instead of the measured 364, so the hue ring
  * leaves room for the colour history and palette below it without scrolling.
  */
-private val DiscSide = 300.dp
+private val DiscSide = 284.dp
 
 // The hue controls are not linear in hue: the core keeps the hues measured at evenly spaced
 // points along each (the classic slider's 25, the disc's ring's 49), for drawing them
@@ -979,7 +979,7 @@ private fun Disc(c: ColorPick, compact: Boolean = false, short: Boolean = false,
             when {
                 compact -> Modifier.padding(start = 10.dp, top = 4.dp, bottom = 6.dp)
                 short -> Modifier.padding(start = 6.dp, bottom = 3.dp)
-                else -> Modifier.padding(start = 6.dp, top = 8.dp, bottom = 17.dp)
+                else -> Modifier.padding(start = 6.dp, top = 4.dp, bottom = 10.dp)
             },
         ).size(364.dp * k)
             .pointerInput(Unit) {
@@ -2054,27 +2054,27 @@ private fun colourAlong(colours: List<Color>, t: Float): Color {
 
 @Composable
 private fun History(vm: CanvasViewModel, c: ColorPick) {
-    Box(Modifier.fillMaxWidth().height(44.dp)) {
-        Text(tr("History"), color = Pc.PanelTitle, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 21.dp, top = 13.dp))
+    Box(Modifier.fillMaxWidth().height(38.dp)) {
+        Text(tr("History"), color = Pc.PanelTitle, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 21.dp, top = 11.dp))
         Box(
-            Modifier.align(Alignment.TopEnd).padding(top = 11.dp, end = 16.dp).size(86.dp, 22.5.dp).clip(RoundedCornerShape(7.dp))
+            Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 16.dp).size(78.dp, 22.dp).clip(RoundedCornerShape(7.dp))
                 .background(Pc.SetCell).clickable { vm.clearHistory() },
             contentAlignment = Alignment.Center,
         ) {
-            Text(tr("Clear"), color = Pc.ClearText, fontSize = 13.sp)
+            Text(tr("Clear"), color = Pc.ClearText, fontSize = 12.sp)
         }
     }
     HistoryStrip(vm, c)
 }
 
-/** The last colours painted with, ten 36 swatches; a tap takes one. */
+/** The last colours painted with, ten 32 swatches; a tap takes one. */
 @Composable
 private fun HistoryStrip(vm: CanvasViewModel, c: ColorPick) {
-    Row(Modifier.padding(horizontal = 8.dp).fillMaxWidth().height(36.dp).clip(RoundedCornerShape(8.dp))) {
+    Row(Modifier.padding(horizontal = 8.dp).fillMaxWidth().height(32.dp).clip(RoundedCornerShape(8.dp))) {
         for (i in 0 until CanvasViewModel.HISTORY_SIZE) {
             val rgb = vm.history.getOrNull(i)
             Box(
-                Modifier.weight(1f).height(36.dp)
+                Modifier.weight(1f).height(32.dp)
                     .background(if (rgb != null) rgbColor(rgb) else Pc.EmptySwatch)
                     .then(if (rgb != null) Modifier.clickable { c.setRgb(rgb) } else Modifier),
             )
