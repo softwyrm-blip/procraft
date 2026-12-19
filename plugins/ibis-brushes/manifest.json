@@ -2786,6 +2786,7 @@
       "{0}: a picture attached": "{0} : 附有图片",
       "{0}: attach (the code names one)": "{0} : 附加(代码命名一个)",
       "{0}: attach a picture": "{0} : 附上图片",
+      "{0}: built in, no need to attach": "{0} : 内置，无需附加",
       "{0}: not the code's picture": "{0} : 不是代码的图片",
       "{0}: the code's own picture": "{0} : 代码本身的图片"
     },
