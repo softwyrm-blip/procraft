@@ -4,7 +4,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -19,40 +18,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-
-/**
- * A faint wallpaper of the theme's own little motif behind the gallery: five-petal blossoms for
- * Soft Blossom, four-point sparkles for Bluebell, tea leaves for Matcha. Kept sparse and cheap so
- * it costs next to nothing to draw.
- */
-internal fun Modifier.themeMotifBackground(): Modifier = drawBehind { drawThemeMotif() }
-
-private fun DrawScope.drawThemeMotif() {
-    val accent = Pc.Accent
-    val ink = accent.copy(alpha = if (Pc.light) 0.13f else 0.11f)
-    val step = 150.dp.toPx()
-    val w = size.width
-    val h = size.height
-    var row = 0
-    var y = step * 0.42f
-    while (y < h + step) {
-        var x = if (row % 2 == 0) step * 0.32f else step * 0.88f
-        var col = 0
-        while (x < w + step) {
-            val c = Offset(x, y)
-            when (Pc.theme) {
-                PcTheme.BLOSSOM -> blossom(c, 8.5.dp.toPx(), ink)
-                PcTheme.BLUEBELL -> sparkle(c, 7.5.dp.toPx(), ink)
-                PcTheme.MATCHA -> leaf(c, 9.dp.toPx(), ink, (row + col) % 2 == 0)
-                PcTheme.PEACH -> peach(c, 8.5.dp.toPx(), ink)
-            }
-            x += step
-            col++
-        }
-        y += step * 0.8f
-        row++
-    }
-}
 
 /** Five round petals round a little heart. */
 private fun DrawScope.blossom(c: Offset, r: Float, ink: Color) {

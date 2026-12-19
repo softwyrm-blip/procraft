@@ -192,7 +192,7 @@ fun GalleryScreen(vm: CanvasViewModel) {
     if (vm.openStack != null && !selecting) BackHandler { vm.showStack(null) }
     // the band kept clear of the status bar and camera in the gallery's own colour
     ClearBandShows(Pc.GalleryBackground)
-    BoxWithConstraints(Modifier.fillMaxSize().background(Pc.GalleryBackground).themeMotifBackground()) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(Pc.GalleryBackground)) {
         val (screenWidth, screenHeight) = maxWidth to maxHeight
         vm.windowPx = androidx.compose.ui.unit.IntSize(constraints.maxWidth, constraints.maxHeight)
         // out of focus while an artwork is being renamed
