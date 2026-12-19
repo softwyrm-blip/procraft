@@ -2,9 +2,14 @@ package io.github.artcraftandroid.procraft.ui
 
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -72,5 +77,79 @@ private fun DrawScope.leaf(c: Offset, r: Float, ink: Color, left: Boolean) {
     rotate(degrees = if (left) -38f else 38f, pivot = c) {
         drawOval(color = ink, topLeft = Offset(c.x - r * 0.42f, c.y - r), size = Size(r * 0.84f, r * 2f))
         drawLine(ink.copy(alpha = 0.9f), Offset(c.x, c.y - r * 0.75f), Offset(c.x, c.y + r * 0.75f), strokeWidth = r * 0.12f, cap = StrokeCap.Round)
+    }
+}
+
+
+/** The shape of a side-bar slider's thumb for the theme showing, inside [rect] (the plain pill's box). */
+internal fun themeThumbPath(rect: Rect): Path {
+    val path = Path()
+    val midY = rect.center.y
+    when (Pc.theme) {
+        PcTheme.BLOSSOM -> {
+            // a round bead
+            val r = rect.height / 2f
+            path.addOval(Rect(rect.center.x - r, midY - r, rect.center.x + r, midY + r))
+        }
+        PcTheme.BLUEBELL -> {
+            // a slimmer capsule
+            val h = rect.height * 0.72f
+            path.addRoundRect(RoundRect(rect.left, midY - h / 2f, rect.right, midY + h / 2f, CornerRadius(h / 2f)))
+        }
+        PcTheme.MATCHA -> {
+            // a leaf: pointed ends, a soft belly
+            path.moveTo(rect.left, midY)
+            path.quadraticTo(rect.center.x, rect.top - rect.height * 0.12f, rect.right, midY)
+            path.quadraticTo(rect.center.x, rect.bottom + rect.height * 0.12f, rect.left, midY)
+            path.close()
+        }
+    }
+    return path
+}
+
+/** A theme's little wash over the side-bar slider track: a blush glow, a glass shine or milk foam. */
+internal fun DrawScope.themeSliderWash(path: Path) {
+    val h = size.height
+    val brush = when (Pc.theme) {
+        PcTheme.BLOSSOM -> Brush.verticalGradient(
+            0f to Color.Transparent,
+            0.55f to Pc.Accent.copy(alpha = 0.10f),
+            1f to Pc.Accent.copy(alpha = 0.34f),
+            startY = 0f,
+            endY = h,
+        )
+        PcTheme.BLUEBELL -> Brush.verticalGradient(
+            0f to Color.White.copy(alpha = 0.42f),
+            0.35f to Color.White.copy(alpha = 0.06f),
+            0.72f to Color.Transparent,
+            1f to Pc.Accent.copy(alpha = 0.26f),
+            startY = 0f,
+            endY = h,
+        )
+        PcTheme.MATCHA -> Brush.verticalGradient(
+            0f to Color.White.copy(alpha = 0.46f),
+            0.42f to Color.White.copy(alpha = 0.16f),
+            0.58f to Color.Transparent,
+            1f to Pc.Accent.copy(alpha = 0.30f),
+            startY = 0f,
+            endY = h,
+        )
+    }
+    drawPath(path, brush)
+}
+
+/** A tiny theme mark on the thumb: a bead's centre, a capsule's dot or a leaf's vein. */
+internal fun DrawScope.themeThumbMark(rect: Rect) {
+    val c = rect.center
+    when (Pc.theme) {
+        PcTheme.BLOSSOM -> drawCircle(Pc.Accent.copy(alpha = 0.55f), radius = rect.height * 0.17f, center = c)
+        PcTheme.BLUEBELL -> drawCircle(Pc.Accent.copy(alpha = 0.5f), radius = rect.height * 0.14f, center = c)
+        PcTheme.MATCHA -> drawLine(
+            Pc.Accent.copy(alpha = 0.45f),
+            Offset(c.x - rect.width * 0.22f, c.y),
+            Offset(c.x + rect.width * 0.22f, c.y),
+            strokeWidth = 1.2.dp.toPx(),
+            cap = StrokeCap.Round,
+        )
     }
 }

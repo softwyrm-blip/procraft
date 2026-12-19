@@ -134,3 +134,7 @@
    - `Theme.kt` 新增 `fixed(dark, light)`（绕过 `themed()` 直接给手选色）、`SelectedRow` / `PickedRow` / `SelectedRowInk`（图层选中/多选行的柔和主题色 + 对应文字色，取代原来刺眼的纯强调色底 + 白字）。
    - `LayersPanel.kt`：当前图层行用 `Pc.SelectedRow`、多选行用 `Pc.PickedRow`、文字/勾选/混合模式滚动带用 `Pc.SelectedRowInk`。
    - 工具栏图标颜色主题化：`BarGlyph` / `ActionGlyph` / `SideGlyph` 用各主题的低饱和强调色（BLOSSOM 深 `#D9B6C0` 浅 `#8F5E6D`；BLUEBELL 深 `#A9C3E3` 浅 `#5E7CA3`；MATCHA 深 `#B4D0B8` 浅 `#5F8068`），`ColorRing` 也按主题（深 `#E3B6C3`/`#B2CBEA`/`#BBD5BE`，浅 `#C98A9B`/`#86A8D4`/`#7FA987`）。图标尺寸未改，保证可点性与清晰度。
+
+11. **主题滑杆小巧思（后续）**
+   - `ThemeMotif.kt` 增加 `themeThumbPath(rect)`（滑块形状：BLOSSOM 圆珠、BLUEBELL 细胶囊、MATCHA 叶形）、`themeSliderWash(path)`（轨道渐变：BLOSSOM 底部腮红晕、BLUEBELL 顶部玻璃高光、MATCHA 顶部奶盖泡沫）、`themeThumbMark(rect)`（滑块中心小标记：圆点/小点/叶脉）。
+   - `Chrome.kt` `BrushSlider`：轨道窗口按主题形状镂空，滑块阴影改为随形状的轻阴影，滑块填充后用 `themeThumbMark` 画小装饰；notches 与交互逻辑不变。

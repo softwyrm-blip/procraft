@@ -667,7 +667,8 @@ fun BrushSlider(value: Float, onChange: (Float) -> Unit, modifier: Modifier = Mo
                 val inset = Pc.ThumbInset.toPx()
                 val thumb = Size(Pc.ThumbWidth.toPx(), Pc.ThumbHeight.toPx())
                 val at = Offset((size.width - thumb.width) / 2f, inset + (size.height - thumb.height - inset * 2) * (1f - value))
-                val knob = RoundRect(at.x, at.y, at.x + thumb.width, at.y + thumb.height, CornerRadius(thumb.height / 2f))
+                val knobRect = androidx.compose.ui.geometry.Rect(at.x, at.y, at.x + thumb.width, at.y + thumb.height)
+                val knob = themeThumbPath(knobRect)
                 // the track has a window where the thumb is, so the thumb shows over the bar alone;
                 // a lighter rim runs round it
                 val corner = Pc.SliderCorner.toPx()
@@ -676,9 +677,10 @@ fun BrushSlider(value: Float, onChange: (Float) -> Unit, modifier: Modifier = Mo
                 val track = Path().apply {
                     fillType = PathFillType.EvenOdd
                     addRoundRect(inside)
-                    addRoundRect(knob)
+                    addPath(knob)
                 }
                 drawPath(track, Pc.SliderTrack)
+                themeSliderWash(track)
                 val ring = Path().apply {
                     fillType = PathFillType.EvenOdd
                     addRoundRect(RoundRect(0f, 0f, size.width, size.height, CornerRadius(corner)))
@@ -693,16 +695,14 @@ fun BrushSlider(value: Float, onChange: (Float) -> Unit, modifier: Modifier = Mo
                     drawRoundRect(Pc.NotchMark, Offset((size.width - bar.width) / 2f, y - bar.height / 2f), bar, CornerRadius(bar.height / 2f))
                 }
                 // the thumb's soft shadow, a point below it: under the thumb, only its rim shows
-                for (step in ThumbShadow) {
-                    val grow = step.grow.dp.toPx()
-                    drawRoundRect(
-                        Color.Black.copy(alpha = step.alpha),
-                        Offset(at.x - grow, at.y - grow + step.down.dp.toPx()),
-                        Size(thumb.width + grow * 2f, thumb.height + grow * 2f),
-                        CornerRadius(thumb.height / 2f + grow),
-                    )
+                androidx.compose.ui.graphics.drawscope.translate(top = 1.dp.toPx()) {
+                    drawPath(knob, Color.Black.copy(alpha = 0.10f))
                 }
-                drawPath(Path().apply { addRoundRect(knob) }, Pc.SliderThumb)
+                androidx.compose.ui.graphics.drawscope.translate(top = 2.dp.toPx()) {
+                    drawPath(knob, Color.Black.copy(alpha = 0.06f))
+                }
+                drawPath(knob, Pc.SliderThumb)
+                themeThumbMark(knobRect)
                 if (notches.any { kotlin.math.abs(it - value) < 1e-4f }) {
                     drawRoundRect(Pc.Accent, Offset((size.width - bar.width) / 2f, at.y + (thumb.height - bar.height) / 2f), bar, CornerRadius(bar.height / 2f))
                 }
