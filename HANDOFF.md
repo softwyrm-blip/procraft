@@ -88,8 +88,9 @@
 - **`theme-apk.yml` 行为**：
   - 触发：`workflow_dispatch` 手动 + 每周一 04:00（北京时间）定时（cron `0 20 * * 0` UTC）。
   - 定时任务先 `git merge upstream/main` 再 `push origin HEAD:main`（有冲突会失败并邮件提醒，需要人工/AI 解决后重跑）。
+  - job `prepare`（新增）：做上面的上游合并，然后判断「上次发布 tag 之后是否真的有进 APK 的改动」（`git diff --name-only <最近 theme-* tag>..HEAD`，排除 `update.json`、`HANDOFF.md`、`.github/**`）。定时任务没变化就 `build=false`，后面两个 job 跳过、不发 Release（避免每周一个内容相同的版本、应用内更新天天提示）；手动触发始终构建。判断结果写进 run 的 Summary。
   - job `stock-quick-looks` 先渲染笔刷预览包；job `apk` 装 JDK17、Rust 1.99.0、cargo-ndk 4.1.2、NDK 29.0.14206865，读 `android/gradle.properties` 上游版本算改版版本号/versionCode，`./gradlew :app:assembleFullRelease -Pprocraft.abis=arm64-v8a -Pprocraft.version=... -Pprocraft.versionCode=...`，产物复制为 `dist/procraft-theme-<版本>-arm64.apk`，`gh release create theme-<版本>-<run号> ... --latest`。
-  - 注意：目前定时任务**每次都会完整构建**（即使上游没变化），约 17–25 分钟；可选优化：仅在上游有新提交时才构建。
+  - 两个 job 都带 `if: needs.prepare.outputs.build == 'true'`（`apk` 还要求 `needs.stock-quick-looks.result == 'success'`）。
 - **成本**：公开仓库 GitHub Actions 免费；私有仓库每月 2000 分钟额度（别改私有）。
 - **限流**：GitHub 匿名 API 每 IP 每小时 60 次；Obtainium 刷新频繁会报限流（用户已不用 Obtainium，改为看 Releases 页面/Atom 源/应用内检查更新）。Atom 源无此限制：`https://github.com/softwyrm-blip/procraft/releases.atom`。
 
@@ -106,7 +107,7 @@
 
 ## 4. 上游更新了怎么办
 
-1. **自动**：每周一定时任务会合并上游 main 并出包；成功后 Releases 出现新版本。可让主人关注 fork 的 Releases，或让助手读 `releases.atom` 汇报。
+1. **自动**：每周一定时任务会合并上游 main；只有相对上次发布真的有进 APK 的改动时才出包，成功后 Releases 出现新版本。可让主人关注 fork 的 Releases，或让助手读 `releases.atom` 汇报。
 2. **冲突处理**：定时任务失败时，看 `gh run view <id> --log-failed`。常见冲突文件及策略：
    - `Theme.kt` / `ActionsPanel.kt` / `BrushLibrary.kt` / `CanvasViewModel.kt`：上游若重构界面，优先采用上游结构，再把我们的改动（主题引擎、Theme 行、检查更新行、收藏行/分支）重新挂上去。
    - `simplified_chinese.rs`：纯数据文件。**同一 key 上游已有中文就采用上游译文**（更贴合官方新文案），上游缺的保留我们的；去重、按 key 排序（原文件是 ASCII 升序、4 空格缩进、长条目换行）。可写脚本按 key 合并，以上游优先。
@@ -120,7 +121,7 @@
 - `theme-apk.yml` 定时任务若仓库连续 60 天完全无提交会被 GitHub 停用（上游活跃时每周合并提交即算活动；停了点 Re-enable）。
 - 应用内检查更新走 `api.github.com`，国内网络可能偶发失败，会弹中文错误；手动检查频率低，不会撞 60 次/小时限制。
 - 笔刷收藏按 `set:index` 存储，移动/删除笔刷可能让收藏项失效（展示时自动跳过）；如需更稳可改成存稳定 id（需改 Rust 核心）。
-- 汉化剩余未走 tr 的零散点：`GalleryScreen.kt` 关于页版本字符串 `Version … Build …`（原生英文拼接），如需可顺手 tr。
+- 汉化剩余未走 tr 的零散点：~~`GalleryScreen.kt` 关于页版本字符串~~ 已改为 `tr("Version {0} Build {1}", ...)`（见第 16 节）。
 - 主题改动后用户反馈：浅色已加深过一次；如果还要调，只改 `Theme.kt` 里 `ThemeAccent` 与 `themed()` 的 `mixed(...)` 锚点，以及 `SideBar/SliderTrack` 等浅色定制值。
 
 ## 6. 新对话 / 换电脑怎么交接
@@ -159,3 +160,11 @@
 
 15. **色轮缩小（用户反馈，theme.22）**
    - `ColorPanel.kt` 新增 `DiscSide = 300.dp`；`Disc` 与 `ModelDisc` 的缩放 `k = if (compact) 240f/364f else DiscSide / 364.dp`（原来全尺寸是 1f=364dp）。所有半径/绘制/触摸坐标都用 k 等比缩放，交互逻辑不变；面板高度因此减少 64dp，历史记录与调色板不用滚动就能看到。
+
+16. **收尾三件套（2026-12-19 晚，待构建）**
+   - **关于页版本号汉化**：`GalleryScreen.kt` 的 `AboutApp` 原来用 Kotlin 字符串模板拼 `"Version ${versionName} Build ${versionCode}"`（没走 `tr()`，中文界面显示英文），改为 `tr("Version {0} Build {1}", info.versionName, ...)`，直接复用已有词条 `版本 {0}，构建 {1}`（iOS 端也用同一条，无需新增词条）。
+   - **ibis-brushes 插件简体中文补全**：上游 `f989350a` 在 `plugins/ibis-brushes/src/studio.rs` 新增文案 `{0}: built in, no need to attach`，但 27 种语言的 `locales` 全都没加，导致 `check_i18n.py --complete` 报 zh-Hans 缺失。已在 `plugins/ibis-brushes/manifest.json` 的 `zh-Hans` 补 `"{0} : 内置，无需附加"`（与相邻词条 `"{0} : 附上图片"` 格式一致、按 key 排序），并**同步重打了内置插件包** `crates/core/bundled-plugins/ibis-brushes.craft-plugin`、更新 `sources.txt` 里 ibis-brushes 的摘要（新摘要 `6a5b56f6…`）。
+     - **没有 Rust 时怎么重打包**：`pack_plugin_v2.py` 需要 cargo 编译 wasm，但这次只改了语言数据、`plugin.wasm` 一个字节都没动。做法是用 Python `zipfile` 按 `tools/pack_plugin_v2.py` 的 `pack()` 原样重建：manifest（去掉 locales、`json.dumps(..., ensure_ascii=False, separators=(',', ':'))`）、原 `plugin.wasm`、新的 `assets/procraft-locales.json`（同样紧凑 JSON）、`README.md`、`assets/pictures.bin`，顺序和 `entry()` 元数据（1980-01-01、0o644、DEFLATE）照旧。摘要算法：`sha256(digest(plugins/ibis-brushes) + digest(sdk/procraft-plugin))`（`digest` 来自 `tools/pack_plugin.py`）。改完用 Python 复刻 `crates/core/src/bundled.rs` 里 `each_holds_up_as_a_plugin_file_and_is_its_folder_as_it_is_now` 的 4 条断言自检全部通过。**以后改插件 manifest 的 locales 也要这样做（或装 Rust 后跑 `python tools/pack_plugin.py --bundle`），否则 CI 的 Rust 测试会挂。**
+   - **定时构建去重**：`theme-apk.yml` 原来每周一不管有没有变化都完整构建 17–25 分钟并发布一个新版本（版本号随 run 号递增，等于每周都推一个内容相同的「新版本」）。现在新增 `prepare` job：定时任务先合并上游，再 `git diff --name-only <最近 theme-* tag>..HEAD`（排除 `update.json`、`HANDOFF.md`、`.github/**`），没变化就 `build=false`，`stock-quick-looks` 和 `apk` 都跳过、不发 Release；手动触发（`workflow_dispatch`）始终构建。判定结果和改动文件统计会写进该次运行的 Summary。`apk` 里原来的「Sync with upstream」步骤已挪进 `prepare`，不会再重复合并。
+   - **Release 说明补全主题**：`gh release create --notes` 里原来只写了 Soft Blossom / Bluebell / Matcha，补上 `Peach Oolong (peach)`（`update.json` 的 notes 之前已含蜜桃乌龙）。
+   - 验证：`python tools/check_i18n.py --catalog --complete 2>&1 | grep zh-Hans` 为空（zh-Hans 0 缺失）；`python tools/theme_contrast.py` 仍 92 项 0 failed；工作流判定脚本在本地克隆上模拟了「定时无变化 → build=false」「手动 → build=true」「改了 crates → build=true」「只改 HANDOFF → 不触发」四种情形，结果符合预期。
