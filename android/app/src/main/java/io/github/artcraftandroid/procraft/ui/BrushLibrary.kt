@@ -611,7 +611,7 @@ fun BrushLibrary(vm: CanvasViewModel, arrowX: Dp, modifier: Modifier = Modifier,
                     ) {
                         val ink = if (favorites) Color.White else Pc.PanelTitle
                         Box(Modifier.padding(start = 4.dp).requiredSize(40.dp), contentAlignment = Alignment.Center) {
-                            Icon(PcIcons.SwipePin, contentDescription = null, tint = ink, modifier = Modifier.requiredSize(23.dp))
+                            ThemeFavoritesIcon(tint = ink, size = 23.dp)
                         }
                         Text(tr("Favorites"), color = ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.padding(start = 1.dp, end = 8.dp))
                     }

@@ -1059,6 +1059,7 @@ pub(super) const MESSAGES: &super::Messages = &[
     ("Paste into masks", "粘贴到蒙版"),
     ("Pause", "暂停"),
     ("Pausing at the end of a stroke turns it into a shape", "在笔画末端停住，可将笔画转换为形状"),
+    ("Peach Oolong", "蜜桃乌龙"),
     ("Pen", "笔"),
     ("Pen button", "笔按钮"),
     ("Pen buttons", "笔按钮"),

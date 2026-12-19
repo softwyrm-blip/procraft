@@ -113,6 +113,15 @@ private fun themeName(theme: PcTheme): String = when (theme) {
     PcTheme.BLOSSOM -> tr("Soft Blossom")
     PcTheme.BLUEBELL -> tr("Bluebell")
     PcTheme.MATCHA -> tr("Matcha")
+    PcTheme.PEACH -> tr("Peach Oolong")
+}
+
+/** Three representative colours of [theme], shown as dots in the Theme menu. */
+private fun themeSwatches(theme: PcTheme): List<Color> = when (theme) {
+    PcTheme.BLOSSOM -> listOf(Color(0xFFE58A9B), Color(0xFFC9A3E0), Color(0xFFF6D9DF))
+    PcTheme.BLUEBELL -> listOf(Color(0xFF7FA8DC), Color(0xFFA9B8EE), Color(0xFFDCEBF9))
+    PcTheme.MATCHA -> listOf(Color(0xFF7FAE86), Color(0xFFA9C99B), Color(0xFFDDEBD6))
+    PcTheme.PEACH -> listOf(Color(0xFFE39A72), Color(0xFFF2C9A9), Color(0xFFF8E0D2))
 }
 
 /** A switch row; [fixed] is a setting shown as it is, its name not dimmed. */
@@ -579,6 +588,7 @@ fun ActionsPanel(vm: CanvasViewModel, arrowX: Dp, modifier: Modifier = Modifier)
                                 ChoiceMenu(
                                     look,
                                     PcTheme.entries.map { themeName(it) }, vm.theme.ordinal, offsetY = (-8).dp,
+                                    swatches = PcTheme.entries.map { themeSwatches(it) },
                                     onPick = {
                                         themeMenu = false
                                         vm.changeTheme(PcTheme.entries[it])
@@ -803,7 +813,7 @@ private fun modelGroups(
  * 254 wide, its top 7 above the row.
  */
 @Composable
-private fun ChoiceMenu(look: Modifier, choices: List<String>, chosen: Int, offsetY: Dp, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
+private fun ChoiceMenu(look: Modifier, choices: List<String>, chosen: Int, offsetY: Dp, swatches: List<List<Color>> = emptyList(), onPick: (Int) -> Unit, onDismiss: () -> Unit) {
     val density = androidx.compose.ui.platform.LocalDensity.current
     PcPopup(
         textScale = MATCHED_POPUP_TEXT,
@@ -820,6 +830,13 @@ private fun ChoiceMenu(look: Modifier, choices: List<String>, chosen: Int, offse
                     Modifier.fillMaxWidth().height(40.dp).clickable { onPick(i) }.padding(start = 20.dp, end = 19.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    val dots = swatches.getOrNull(i)
+                    if (!dots.isNullOrEmpty()) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                            for (dot in dots) Box(Modifier.size(10.dp).clip(CircleShape).background(dot))
+                        }
+                        Spacer(Modifier.width(9.dp))
+                    }
                     Text(label, color = Pc.Text, fontSize = 17.sp, maxLines = 1, modifier = Modifier.weight(1f))
                     Radio(i == chosen)
                 }

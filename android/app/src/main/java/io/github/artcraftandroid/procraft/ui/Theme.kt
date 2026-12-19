@@ -8,11 +8,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.artcraftandroid.procraft.core.InterfacePart
 
-/** The interface's colour theme: Soft Blossom (rose), Bluebell (blue) or Matcha (green), switched in Prefs › Theme. */
+/** The interface's colour theme: Soft Blossom (rose), Bluebell (blue), Matcha (green) or Peach Oolong (peach), switched in Prefs › Theme. */
 enum class PcTheme(val key: String) {
     BLOSSOM("blossom"),
     BLUEBELL("bluebell"),
-    MATCHA("matcha");
+    MATCHA("matcha"),
+    PEACH("peach");
 
     companion object {
         fun of(key: String?): PcTheme = entries.firstOrNull { it.key == key } ?: BLOSSOM
@@ -33,6 +34,7 @@ object Pc {
             PcTheme.BLOSSOM -> if (light) Color(0xFFC9647C) else Color(0xFFE58A9B)
             PcTheme.BLUEBELL -> if (light) Color(0xFF4A7EC0) else Color(0xFF8FBAEE)
             PcTheme.MATCHA -> if (light) Color(0xFF4F8160) else Color(0xFF9CC9A2)
+            PcTheme.PEACH -> if (light) Color(0xFFC97A52) else Color(0xFFF0B58E)
         }
 
     /** A channel of [colour] (0xRRGGBB) at [shift]. */
@@ -91,6 +93,8 @@ object Pc {
                 if (asLight) mixed(0x2E3B55, 0xE3F0FD, t) else mixed(0x14202F, 0xEEF5FD, t)
             PcTheme.MATCHA ->
                 if (asLight) mixed(0x33453A, 0xEDF6E8, t) else mixed(0x16211B, 0xEFF7EC, t)
+            PcTheme.PEACH ->
+                if (asLight) mixed(0x4A3228, 0xFBEDE3, t) else mixed(0x241814, 0xFBF0E6, t)
         }
         return Color((a.toLong() shl 24) or mapped.toLong())
     }
@@ -171,6 +175,7 @@ object Pc {
         PcTheme.BLOSSOM -> fixed(0xFF4A2E3D, 0xFFF6DCE4)
         PcTheme.BLUEBELL -> fixed(0xFF2B4263, 0xFFD8E6F8)
         PcTheme.MATCHA -> fixed(0xFF2C4433, 0xFFD9EAD4)
+        PcTheme.PEACH -> fixed(0xFF4A2F24, 0xFFF8E0D2)
     }
 
     /** A picked (not current) layer's row: a little stronger than [SelectedRow]. */
@@ -178,6 +183,7 @@ object Pc {
         PcTheme.BLOSSOM -> fixed(0xFF5A3648, 0xFFEFCBD6)
         PcTheme.BLUEBELL -> fixed(0xFF354F78, 0xFFC9DCF5)
         PcTheme.MATCHA -> fixed(0xFF365540, 0xFFCDE4C8)
+        PcTheme.PEACH -> fixed(0xFF5A3A2C, 0xFFF2D2BF)
     }
 
     /** Text and glyphs on [SelectedRow] and [PickedRow]. */
@@ -185,6 +191,7 @@ object Pc {
         PcTheme.BLOSSOM -> fixed(0xFFF8DDE6, 0xFF7A3C52)
         PcTheme.BLUEBELL -> fixed(0xFFD6E6FB, 0xFF2F4E7C)
         PcTheme.MATCHA -> fixed(0xFFD8EDD5, 0xFF2F5A40)
+        PcTheme.PEACH -> fixed(0xFFFBE3D3, 0xFF7A4630)
     }
     val Text: Color get() = pick(0xFFFFFFFF, 0xFF222222)
     val TextDim: Color get() = pick(0x99FFFFFF, 0x99000000)
@@ -200,6 +207,7 @@ object Pc {
         PcTheme.BLUEBELL -> Color(0xE6D7E6F6)
         // Matcha: a lighter, more see-through tea glass
         PcTheme.MATCHA -> Color(0xD9DCEAD6)
+        PcTheme.PEACH -> Color(0xE6F5E1D5)
     } else themed(if (theme == PcTheme.MATCHA) 0xD91C1C1C else 0xE61C1C1C, asLight = false)
     val BarText: Color get() = pick(0xFFAAAAAA, 0xFF3B3B3B)
     // the tools' glyphs: a muted tint of the theme's own accent, so the row reads as one family
@@ -207,6 +215,7 @@ object Pc {
         PcTheme.BLOSSOM -> fixed(0xFFD9B6C0, 0xFF8F5E6D)
         PcTheme.BLUEBELL -> fixed(0xFFA9C3E3, 0xFF5E7CA3)
         PcTheme.MATCHA -> fixed(0xFFB4D0B8, 0xFF5F8068)
+        PcTheme.PEACH -> fixed(0xFFE3C0AA, 0xFF9A6548)
     }
     val BarGlyphSelected: Color get() = tinted(Color(0xFF0076FD))
     val ActionDisc: Color get() = pick(0xFF141414, 0xFFEDEDED)
@@ -215,6 +224,7 @@ object Pc {
         PcTheme.BLOSSOM -> fixed(0xFFE3B6C3, 0xFFC98A9B)
         PcTheme.BLUEBELL -> fixed(0xFFB2CBEA, 0xFF86A8D4)
         PcTheme.MATCHA -> fixed(0xFFBBD5BE, 0xFF7FA987)
+        PcTheme.PEACH -> fixed(0xFFF2C9A9, 0xFFD9986F)
     }
     val BarHeight = 44.dp
     val BarMargin = 40.dp
@@ -334,12 +344,14 @@ object Pc {
         PcTheme.BLOSSOM -> Color(0xF0F4E2E8)
         PcTheme.BLUEBELL -> Color(0xF0D9E7F7)
         PcTheme.MATCHA -> Color(0xF0E4F1E2)
+        PcTheme.PEACH -> Color(0xF0F7E5DA)
     } else themed(0xE7171717, asLight = false)
     val SliderTrack: Color get() {
         val base = if (light) when (theme) {
             PcTheme.BLOSSOM -> Color(0xF2E7C5D0)
             PcTheme.BLUEBELL -> Color(0xF2BCD4EF)
             PcTheme.MATCHA -> Color(0xF2C3DABE)
+            PcTheme.PEACH -> Color(0xF2EBC8B4)
         } else themed(0xC93E3E3E, asLight = false)
         return sliderLook.trackOpacity?.let { base.copy(alpha = it) } ?: base
     }
@@ -356,6 +368,7 @@ object Pc {
         PcTheme.BLOSSOM -> Color(0x334A3340)
         PcTheme.BLUEBELL -> Color(0x332E3B55)
         PcTheme.MATCHA -> Color(0x3333453A)
+        PcTheme.PEACH -> Color(0x334A3228)
     } else themed(0x28000000, asLight = false)
     val SliderEdgeWidth = 0.5.dp
     val SliderThumb: Color get() = if (light) Color(0xFFFFFFFF) else themed(0xFFA6A6A6, asLight = false)
@@ -371,11 +384,32 @@ object Pc {
     val SideGlyphDisabled: Color get() = pick(0x1AFFFFFF, 0x22000000)
     val SideBarWidth = 51.dp
     val SideBarHeight = 519.dp
-    // Matcha rounds the side bar and its tracks further than the other themes do
-    val SideBarCorner: Dp get() = if (theme == PcTheme.MATCHA) 26.dp else 20.dp
+    // each theme has its own silhouette: Soft Blossom softest, Bluebell crispest, Matcha roundest
+    val SideBarCorner: Dp get() = when (theme) {
+        PcTheme.BLOSSOM -> 23.dp
+        PcTheme.BLUEBELL -> 18.dp
+        PcTheme.MATCHA -> 26.dp
+        PcTheme.PEACH -> 22.dp
+    }
     val SliderWidth = 40.dp
     val SliderHeight = 170.dp
-    val SliderCorner: Dp get() = if (theme == PcTheme.MATCHA) 17.dp else 13.dp
+    val SliderCorner: Dp get() = when (theme) {
+        PcTheme.BLOSSOM -> 15.dp
+        PcTheme.BLUEBELL -> 11.dp
+        PcTheme.MATCHA -> 17.dp
+        PcTheme.PEACH -> 14.dp
+    }
+
+    /** The soft pill behind a selected tool button: the theme's accent, light enough to keep the glyph clear. */
+    val ToolPill: Color get() = Accent.copy(alpha = if (light) 0.16f else 0.24f)
+
+    /** The selected tool's pill corner: rounder for Blossom, squarer for Bluebell. */
+    val ToolPillCorner: Dp get() = when (theme) {
+        PcTheme.BLOSSOM -> 19.dp
+        PcTheme.BLUEBELL -> 10.dp
+        PcTheme.MATCHA -> 16.dp
+        PcTheme.PEACH -> 13.dp
+    }
     val ThumbWidth = 32.dp
     val ThumbHeight = 18.dp
     val ThumbInset = 4.dp

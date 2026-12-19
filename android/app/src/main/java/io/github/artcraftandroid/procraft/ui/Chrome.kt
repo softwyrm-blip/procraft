@@ -334,9 +334,16 @@ private fun Modifier.tapOrHold(onClick: () -> Unit, onHold: () -> Unit): Modifie
 @Composable
 private fun ToolButton(icon: ImageVector, label: String, width: Dp, selected: Boolean, onHold: (() -> Unit)? = null, upright: Boolean = false, onClick: () -> Unit) {
     val touch = if (onHold != null) Modifier.tapOrHold(onClick, onHold) else Modifier.tap(onClick = onClick)
-    Box(Modifier.buttonSize(width, upright).then(touch), contentAlignment = Alignment.Center) {
+    val lit = animateHighlight(selected)
+    Box(
+        Modifier.buttonSize(width, upright)
+            // a soft theme pill fades in behind the selected tool
+            .background(Pc.ToolPill.copy(alpha = Pc.ToolPill.alpha * lit), RoundedCornerShape(Pc.ToolPillCorner))
+            .then(touch),
+        contentAlignment = Alignment.Center,
+    ) {
         // a 44 frame shown as it is, over the 38 tall button
-        Icon(icon, contentDescription = label, tint = lerp(Pc.BarGlyph, Pc.BarGlyphSelected, animateHighlight(selected)), modifier = Modifier.requiredSize(44.dp * Pc.barGlyphScale(width)))
+        Icon(icon, contentDescription = label, tint = lerp(Pc.BarGlyph, Pc.BarGlyphSelected, lit), modifier = Modifier.requiredSize(44.dp * Pc.barGlyphScale(width)))
     }
 }
 

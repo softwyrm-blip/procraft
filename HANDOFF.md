@@ -138,3 +138,10 @@
 11. **主题滑杆小巧思（后续）**
    - `ThemeMotif.kt` 增加 `themeThumbPath(rect)`（滑块形状：BLOSSOM 圆珠、BLUEBELL 细胶囊、MATCHA 叶形）、`themeSliderWash(path)`（轨道渐变：BLOSSOM 底部腮红晕、BLUEBELL 顶部玻璃高光、MATCHA 顶部奶盖泡沫）、`themeThumbMark(rect)`（滑块中心小标记：圆点/小点/叶脉）。
    - `Chrome.kt` `BrushSlider`：轨道窗口按主题形状镂空，滑块阴影改为随形状的轻阴影，滑块填充后用 `themeThumbMark` 画小装饰；notches 与交互逻辑不变。
+
+12. **第四主题 Peach Oolong 蜜桃乌龙 + 18 小巧思（后续）**
+   - `Theme.kt` 新增 `PcTheme.PEACH("peach")`：深色 `#241814 → #FBF0E6`、浅色 `#4A3228 → #FBEDE3`；强调色 深 `#F0B58E` / 浅 `#C97A52`；Bar 浅 `0xE6F5E1D5`、SideBar 浅 `0xF0F7E5DA`、SliderTrack 浅 `0xF2EBC8B4`、SliderEdge 浅 `0x334A3228`；SelectedRow/PickedRow/SelectedRowInk/BarGlyph/ColorRing 均已加 PEACH 分支；zh 词条 `Peach Oolong` → `蜜桃乌龙`。
+   - **轮廓性格**：`SideBarCorner` BLOSSOM 23 / BLUEBELL 18 / MATCHA 26 / PEACH 22；`SliderCorner` 15 / 11 / 17 / 14；新增 `ToolPill`（强调色低透明度底托）与 `ToolPillCorner`（19 / 10 / 16 / 13）。
+   - `ThemeMotif.kt`：新增 `peach()` 图库底纹（小桃子+叶子）、`ThemeFavoritesIcon`（收藏行图标按主题画花/星芒/叶/桃）、PEACH 的滑块形状（圆角方枕）、轨道晕染、中心点。
+   - `Chrome.kt` `ToolButton`：选中工具背后淡入主题色圆角底托（随 `animateHighlight` 渐变）。
+   - `ActionsPanel.kt` `ChoiceMenu` 新增 `swatches: List<List<Color>>` 参数；主题菜单每项前显示该主题三颗代表色圆点（`themeSwatches()`）。

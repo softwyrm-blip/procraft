@@ -1,5 +1,8 @@
 package io.github.artcraftandroid.procraft.ui
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -14,6 +17,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
@@ -40,6 +44,7 @@ private fun DrawScope.drawThemeMotif() {
                 PcTheme.BLOSSOM -> blossom(c, 8.5.dp.toPx(), ink)
                 PcTheme.BLUEBELL -> sparkle(c, 7.5.dp.toPx(), ink)
                 PcTheme.MATCHA -> leaf(c, 9.dp.toPx(), ink, (row + col) % 2 == 0)
+                PcTheme.PEACH -> peach(c, 8.5.dp.toPx(), ink)
             }
             x += step
             col++
@@ -103,6 +108,11 @@ internal fun themeThumbPath(rect: Rect): Path {
             path.quadraticTo(rect.center.x, rect.bottom + rect.height * 0.12f, rect.left, midY)
             path.close()
         }
+        PcTheme.PEACH -> {
+            // a soft rounded square, like a little peach-skin pillow
+            val h = rect.height * 0.88f
+            path.addRoundRect(RoundRect(rect.left, midY - h / 2f, rect.right, midY + h / 2f, CornerRadius(h * 0.36f)))
+        }
     }
     return path
 }
@@ -134,6 +144,13 @@ internal fun DrawScope.themeSliderWash(path: Path) {
             startY = 0f,
             endY = h,
         )
+        PcTheme.PEACH -> Brush.verticalGradient(
+            0f to Color.White.copy(alpha = 0.38f),
+            0.45f to Color.Transparent,
+            1f to Pc.Accent.copy(alpha = 0.34f),
+            startY = 0f,
+            endY = h,
+        )
     }
     drawPath(path, brush)
 }
@@ -151,5 +168,34 @@ internal fun DrawScope.themeThumbMark(rect: Rect) {
             strokeWidth = 1.2.dp.toPx(),
             cap = StrokeCap.Round,
         )
+        PcTheme.PEACH -> drawCircle(Pc.Accent.copy(alpha = 0.5f), radius = rect.height * 0.15f, center = c)
+    }
+}
+
+
+/** A little peach: a round fruit with a leaf on top. */
+private fun DrawScope.peach(c: Offset, r: Float, ink: Color) {
+    drawCircle(ink, radius = r * 0.72f, center = Offset(c.x, c.y + r * 0.16f))
+    rotate(degrees = 38f, pivot = Offset(c.x + r * 0.2f, c.y - r * 0.55f)) {
+        drawOval(
+            ink.copy(alpha = (ink.alpha * 1.2f).coerceAtMost(1f)),
+            topLeft = Offset(c.x + r * 0.02f, c.y - r * 1.02f),
+            size = Size(r * 0.36f, r * 0.72f),
+        )
+    }
+}
+
+/** The brush library's Favourites row mark, drawn in the current theme's motif (blossom, sparkle, leaf or peach). */
+@Composable
+internal fun ThemeFavoritesIcon(tint: Color, modifier: Modifier = Modifier, size: Dp = 23.dp) {
+    Canvas(modifier.size(size)) {
+        val c = Offset(this.size.width / 2f, this.size.height / 2f)
+        val r = this.size.minDimension * 0.42f
+        when (Pc.theme) {
+            PcTheme.BLOSSOM -> blossom(c, r, tint)
+            PcTheme.BLUEBELL -> sparkle(c, r * 0.9f, tint)
+            PcTheme.MATCHA -> leaf(c, r, tint, left = true)
+            PcTheme.PEACH -> peach(c, r, tint)
+        }
     }
 }
