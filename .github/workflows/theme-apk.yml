@@ -166,7 +166,7 @@ jobs:
               "tag": tag,
               "apkUrl": f"https://github.com/softwyrm-blip/procraft/releases/download/{tag}/procraft-theme-{v}-arm64.apk",
               "sha256": sha,
-              "notes": "主题改版：奶油玫瑰 / 铃兰蓝 / 抹茶奶绿，可在 扳手 › 偏好设置 › 主题 切换。",
+              "notes": "主题改版：奶油玫瑰 / 铃兰蓝 / 抹茶奶绿 / 蜜桃乌龙，可在 扳手 › 偏好设置 › 主题 切换。",
           }
           open("update.json", "w", encoding="utf-8").write(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
           PY
@@ -174,3 +174,5 @@ jobs:
           git -c user.name="theme-bot" -c user.email="theme-bot@users.noreply.github.com" commit -m "chore: update manifest for ${{ steps.v.outputs.tag }}" || true
           git pull --rebase --autostash origin main
           git push origin HEAD:main
+          # ask jsDelivr to drop its cached copy of update.json so the app sees the new release at once
+          curl -fsS -m 15 "https://purge.jsdelivr.net/gh/softwyrm-blip/procraft@main/update.json" >/dev/null || true
