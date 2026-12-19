@@ -145,3 +145,8 @@
    - `ThemeMotif.kt`：新增 `peach()` 图库底纹（小桃子+叶子）、`ThemeFavoritesIcon`（收藏行图标按主题画花/星芒/叶/桃）、PEACH 的滑块形状（圆角方枕）、轨道晕染、中心点。
    - `Chrome.kt` `ToolButton`：选中工具背后淡入主题色圆角底托（随 `animateHighlight` 渐变）。
    - `ActionsPanel.kt` `ChoiceMenu` 新增 `swatches: List<List<Color>>` 参数；主题菜单每项前显示该主题三颗代表色圆点（`themeSwatches()`）。
+
+13. **选中图层可读性 + 玻璃滑块（用户反馈修复，theme.19）**
+   - `Theme.kt`：`SelectedRow`/`PickedRow`/`SelectedRowInk` 加浓（浅色如 BLUEBELL 选中 `#B3CEF2` 配 `#1C3966` 字，BLOSSOM `#F3C2D0`/`#5E2237`，MATCHA `#BDDCB8`/`#1F4A2E`，PEACH `#F5C5A6`/`#6B3416`；深色对应深底浅字），与普通图层行（由灰阶映射出的浅底）拉开明显差距。
+   - `LayersPanel.kt`：新增 `Modifier.selectionMark(current)`（选中行左侧 4dp 强调色竖条）+ 选中行 1dp 强调色描边；GroupRow/MiniRow 的 ink 与 CheckBox 颜色统一改用 `Pc.SelectedRowInk`（之前还有 `Color.White` 残留）。
+   - 滑块改磨砂玻璃质感：`SliderThumb` 改半透明白（浅 `0xA8FFFFFF` / 深 `0x80FFFFFF`），新增 `SliderThumbRim = Accent.copy(alpha=0.55/0.65)`，`Chrome.kt` 在填充后描 1.3dp 强调色边；MATCHA 滑块由尖叶改为柔和椭圆叶 + 叶脉；各主题中心标记透明度略提高便于看清。

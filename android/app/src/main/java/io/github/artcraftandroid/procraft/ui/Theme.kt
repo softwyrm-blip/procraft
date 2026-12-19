@@ -170,28 +170,28 @@ object Pc {
     val RowSelected: Color get() = tinted(Color(0xFF0076FD))
     val Accent: Color get() = tinted(Color(0xFF0076FD))
 
-    /** A selected layer's row: a soft tint of the theme instead of its full accent, with matching ink. */
+    /** The current layer's row: a clear tint of the theme (strong enough to spot at a glance), with matching ink. */
     val SelectedRow: Color get() = when (theme) {
-        PcTheme.BLOSSOM -> fixed(0xFF4A2E3D, 0xFFF6DCE4)
-        PcTheme.BLUEBELL -> fixed(0xFF2B4263, 0xFFD8E6F8)
-        PcTheme.MATCHA -> fixed(0xFF2C4433, 0xFFD9EAD4)
-        PcTheme.PEACH -> fixed(0xFF4A2F24, 0xFFF8E0D2)
+        PcTheme.BLOSSOM -> fixed(0xFF5A3145, 0xFFF3C2D0)
+        PcTheme.BLUEBELL -> fixed(0xFF35538A, 0xFFB3CEF2)
+        PcTheme.MATCHA -> fixed(0xFF355A42, 0xFFBDDCB8)
+        PcTheme.PEACH -> fixed(0xFF6B4128, 0xFFF5C5A6)
     }
 
-    /** A picked (not current) layer's row: a little stronger than [SelectedRow]. */
+    /** A picked (not current) layer's row: a lighter tint of the same family, so both read apart from plain rows. */
     val PickedRow: Color get() = when (theme) {
-        PcTheme.BLOSSOM -> fixed(0xFF5A3648, 0xFFEFCBD6)
-        PcTheme.BLUEBELL -> fixed(0xFF354F78, 0xFFC9DCF5)
-        PcTheme.MATCHA -> fixed(0xFF365540, 0xFFCDE4C8)
-        PcTheme.PEACH -> fixed(0xFF5A3A2C, 0xFFF2D2BF)
+        PcTheme.BLOSSOM -> fixed(0xFF472838, 0xFFF9DDE5)
+        PcTheme.BLUEBELL -> fixed(0xFF2A4066, 0xFFD3E3F8)
+        PcTheme.MATCHA -> fixed(0xFF2A4535, 0xFFD8EBD4)
+        PcTheme.PEACH -> fixed(0xFF4E2F1E, 0xFFFAE0CC)
     }
 
     /** Text and glyphs on [SelectedRow] and [PickedRow]. */
     val SelectedRowInk: Color get() = when (theme) {
-        PcTheme.BLOSSOM -> fixed(0xFFF8DDE6, 0xFF7A3C52)
-        PcTheme.BLUEBELL -> fixed(0xFFD6E6FB, 0xFF2F4E7C)
-        PcTheme.MATCHA -> fixed(0xFFD8EDD5, 0xFF2F5A40)
-        PcTheme.PEACH -> fixed(0xFFFBE3D3, 0xFF7A4630)
+        PcTheme.BLOSSOM -> fixed(0xFFFBD9E4, 0xFF5E2237)
+        PcTheme.BLUEBELL -> fixed(0xFFDCEBFF, 0xFF1C3966)
+        PcTheme.MATCHA -> fixed(0xFFD9F0D6, 0xFF1F4A2E)
+        PcTheme.PEACH -> fixed(0xFFFFE2CD, 0xFF6B3416)
     }
     val Text: Color get() = pick(0xFFFFFFFF, 0xFF222222)
     val TextDim: Color get() = pick(0x99FFFFFF, 0x99000000)
@@ -371,7 +371,9 @@ object Pc {
         PcTheme.PEACH -> Color(0x334A3228)
     } else themed(0x28000000, asLight = false)
     val SliderEdgeWidth = 0.5.dp
-    val SliderThumb: Color get() = if (light) Color(0xFFFFFFFF) else themed(0xFFA6A6A6, asLight = false)
+    // a frosted-glass thumb: translucent white with an accent rim, so it stays soft yet visible on any track
+    val SliderThumb: Color get() = if (light) Color(0xA8FFFFFF) else Color(0x80FFFFFF)
+    val SliderThumbRim: Color get() = Accent.copy(alpha = if (light) 0.55f else 0.65f)
     /**
      * A value saved on a slider (a notch): a short bar across the track, mid grey and see-through
      * on either look, so that it shows on the dark track and the light one (119 over the dark

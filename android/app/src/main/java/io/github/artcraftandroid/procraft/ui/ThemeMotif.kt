@@ -102,11 +102,9 @@ internal fun themeThumbPath(rect: Rect): Path {
             path.addRoundRect(RoundRect(rect.left, midY - h / 2f, rect.right, midY + h / 2f, CornerRadius(h / 2f)))
         }
         PcTheme.MATCHA -> {
-            // a leaf: pointed ends, a soft belly
-            path.moveTo(rect.left, midY)
-            path.quadraticTo(rect.center.x, rect.top - rect.height * 0.12f, rect.right, midY)
-            path.quadraticTo(rect.center.x, rect.bottom + rect.height * 0.12f, rect.left, midY)
-            path.close()
+            // a soft oval leaf (the vein mark makes it read as a leaf, without sharp points)
+            val h = rect.height * 0.86f
+            path.addOval(Rect(rect.left + 1f, midY - h / 2f, rect.right - 1f, midY + h / 2f))
         }
         PcTheme.PEACH -> {
             // a soft rounded square, like a little peach-skin pillow
@@ -159,16 +157,16 @@ internal fun DrawScope.themeSliderWash(path: Path) {
 internal fun DrawScope.themeThumbMark(rect: Rect) {
     val c = rect.center
     when (Pc.theme) {
-        PcTheme.BLOSSOM -> drawCircle(Pc.Accent.copy(alpha = 0.55f), radius = rect.height * 0.17f, center = c)
-        PcTheme.BLUEBELL -> drawCircle(Pc.Accent.copy(alpha = 0.5f), radius = rect.height * 0.14f, center = c)
+        PcTheme.BLOSSOM -> drawCircle(Pc.Accent.copy(alpha = 0.65f), radius = rect.height * 0.15f, center = c)
+        PcTheme.BLUEBELL -> drawCircle(Pc.Accent.copy(alpha = 0.62f), radius = rect.height * 0.13f, center = c)
         PcTheme.MATCHA -> drawLine(
-            Pc.Accent.copy(alpha = 0.45f),
+            Pc.Accent.copy(alpha = 0.58f),
             Offset(c.x - rect.width * 0.22f, c.y),
             Offset(c.x + rect.width * 0.22f, c.y),
             strokeWidth = 1.2.dp.toPx(),
             cap = StrokeCap.Round,
         )
-        PcTheme.PEACH -> drawCircle(Pc.Accent.copy(alpha = 0.5f), radius = rect.height * 0.15f, center = c)
+        PcTheme.PEACH -> drawCircle(Pc.Accent.copy(alpha = 0.62f), radius = rect.height * 0.14f, center = c)
     }
 }
 

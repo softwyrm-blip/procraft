@@ -177,6 +177,18 @@ private val SwipeDelete = Color(0xFFFF473D)
 /** How far right a row slides to be picked. */
 private val PickReach = 72.dp
 /** A picked row (the current one stays blue). */
+/** A short accent bar on the left of a selected layer row, so the current layer is unmistakable. */
+private fun Modifier.selectionMark(current: Boolean): Modifier = drawBehind {
+    if (current) {
+        drawRoundRect(
+            color = Pc.Accent,
+            topLeft = Offset(2.dp.toPx(), size.height * 0.24f),
+            size = Size(4.dp.toPx(), size.height * 0.52f),
+            cornerRadius = CornerRadius(2.dp.toPx()),
+        )
+    }
+}
+
 private val PickedRow get() = Pc.PickedRow
 private val LockedLetter = Color(0xFF808080)
 /** The options never go higher than this from the window's top (the top bar and a gap). */
@@ -919,12 +931,14 @@ private fun GroupRow(
     Row(
         Modifier.fillMaxWidth().height(height).clip(shape)
             .background(if (l.current) Pc.SelectedRow else if (l.picked) PickedRow else Pc.LayerRow)
+            .then(if (l.current) Modifier.border(1.dp, Pc.Accent.copy(alpha = 0.55f), shape) else Modifier)
+            .selectionMark(l.current)
             .labelled(l)
             .clickable(onClick = onTap)
             .padding(start = indent + GroupIndent * l.depth.toInt()),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val ink = if (l.current || l.picked) Color.White else Pc.PanelTitle
+        val ink = if (l.current || l.picked) Pc.SelectedRowInk else Pc.PanelTitle
         Box(
             Modifier.padding(start = 4.dp).size(93.dp, height - inset * 2).clip(window).background(GroupLine)
                 .then(if (held) Modifier.border(2.dp, HeldOutline, window) else Modifier),
@@ -936,7 +950,7 @@ private fun GroupRow(
             Icon(if (l.collapsed) PcIcons.ChevronRight else PcIcons.ChevronDown, contentDescription = if (l.collapsed) tr("Open") else tr("Close"), tint = ink, modifier = Modifier.size(16.dp))
         }
         Box(Modifier.size(44.dp, GroupHeight).visibilityTouch(vm, l), contentAlignment = Alignment.Center) {
-            CheckBox(l.visible && !l.soloedOut, if (l.current || l.picked) Color.White else Pc.CheckFill)
+            CheckBox(l.visible && !l.soloedOut, if (l.current || l.picked) Pc.SelectedRowInk else Pc.CheckFill)
         }
         Spacer(Modifier.width(8.dp))
     }
@@ -976,10 +990,11 @@ private fun MiniRow(vm: CanvasViewModel, l: LayerInfo, depth: Int) {
     val mask = l.kind == LayerType.MASK
     val masked = vm.hasMask(l)
     val group = l.kind == LayerType.GROUP
-    val ink = if (l.current || l.picked) Color.White else Pc.PanelTitle
+    val ink = if (l.current || l.picked) Pc.SelectedRowInk else Pc.PanelTitle
     Row(
         Modifier.fillMaxWidth().height(if (group) GroupHeight else if (mask || masked) MaskedRowHeight else RowHeight)
             .background(if (l.current) Pc.SelectedRow else if (l.picked) PickedRow else Pc.LayerRow)
+            .selectionMark(l.current)
             .labelled(l)
             .padding(start = GroupIndent * depth),
         verticalAlignment = Alignment.CenterVertically,
@@ -1008,7 +1023,7 @@ private fun MiniRow(vm: CanvasViewModel, l: LayerInfo, depth: Int) {
             }
         }
         Box(Modifier.size(44.dp, 47.dp), contentAlignment = Alignment.Center) {
-            CheckBox(l.visible && !l.soloedOut, if (l.current || l.picked) Color.White else Pc.CheckFill)
+            CheckBox(l.visible && !l.soloedOut, if (l.current || l.picked) Pc.SelectedRowInk else Pc.CheckFill)
         }
         Spacer(Modifier.width(8.dp))
     }
@@ -1036,6 +1051,8 @@ private fun LayerRow(
         Modifier.fillMaxWidth().height(if (mask || masked) MaskedRowHeight else RowHeight).clip(shape)
             // the layer a selected mask belongs to shows a darker blue
             .background(if (selected) Pc.SelectedRow else if (l.picked) PickedRow else if (owner) MaskOwnerRow else Pc.LayerRow)
+            .then(if (selected) Modifier.border(1.dp, Pc.Accent.copy(alpha = 0.55f), shape) else Modifier)
+            .selectionMark(selected)
             .labelled(l)
             .clickable(onClick = onTap)
             .padding(start = indent + (if (l.clipped) 18.dp else 0.dp) + GroupIndent * l.depth.toInt()),
