@@ -47,6 +47,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.text.TextAutoSize
@@ -695,10 +696,10 @@ fun BrushSlider(value: Float, onChange: (Float) -> Unit, modifier: Modifier = Mo
                     drawRoundRect(Pc.NotchMark, Offset((size.width - bar.width) / 2f, y - bar.height / 2f), bar, CornerRadius(bar.height / 2f))
                 }
                 // the thumb's soft shadow, a point below it: under the thumb, only its rim shows
-                androidx.compose.ui.graphics.drawscope.translate(top = 1.dp.toPx()) {
+                translate(top = 1.dp.toPx()) {
                     drawPath(knob, Color.Black.copy(alpha = 0.10f))
                 }
-                androidx.compose.ui.graphics.drawscope.translate(top = 2.dp.toPx()) {
+                translate(top = 2.dp.toPx()) {
                     drawPath(knob, Color.Black.copy(alpha = 0.06f))
                 }
                 drawPath(knob, Pc.SliderThumb)
