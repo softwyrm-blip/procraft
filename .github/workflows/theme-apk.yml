@@ -1,11 +1,13 @@
 # Builds a theme-modded ProCraft APK: Soft Blossom (rose) and Bluebell (blue), switchable in
 # Actions › Prefs › Theme, each in dark and light.
 #
-# - Manual run: Actions › Theme APK › Run workflow.
+# - Manual run: Actions › Theme APK › Run workflow. Always builds and publishes a release.
 # - Weekly (Monday 04:00 Beijing): first merges upstream main into this fork's main (a conflict
-#   fails the run, fix it and run again), then builds.
-# - Each run publishes a release tagged theme-<version>-<run> with the arm64 APK, so Obtainium can
-#   follow this fork's releases instead of upstream's.
+#   fails the run, fix it and run again), then builds only when something that goes into the APK
+#   changed since the last release tag (update.json, HANDOFF.md and .github/ don't count). An
+#   unchanged week skips the build and publishes nothing, so no empty update is offered.
+# - Each build publishes a release tagged theme-<version>-<run> with the arm64 APK, so Obtainium
+#   can follow this fork's releases instead of upstream's.
 #
 # For a stable signing key across builds, add the secrets PROCRAFT_KEYSTORE_BASE64,
 # PROCRAFT_KEYSTORE_PASSWORD, PROCRAFT_KEY_ALIAS and PROCRAFT_KEY_PASSWORD (a .p12 keystore, base64
@@ -28,8 +30,61 @@ env:
   NDK_VERSION: "29.0.14206865"
 
 jobs:
+  prepare:
+    name: Sync upstream and decide whether to build
+    runs-on: ubuntu-24.04
+    outputs:
+      build: ${{ steps.decide.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Sync with upstream
+        if: github.event_name == 'schedule'
+        run: |
+          git config user.name "theme-bot"
+          git config user.email "theme-bot@users.noreply.github.com"
+          git remote add upstream https://github.com/bearcraft-studios/procraft.git
+          git fetch upstream main
+          git merge --no-edit upstream/main
+          git push origin HEAD:main
+
+      - name: Decide whether anything changed since the last release
+        id: decide
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "build=true" >>"$GITHUB_OUTPUT"
+            echo "Manual run: building." >>"$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          last="$(git describe --tags --match 'theme-*' --abbrev=0 2>/dev/null || true)"
+          if [ -z "$last" ]; then
+            echo "build=true" >>"$GITHUB_OUTPUT"
+            echo "No earlier release tag: building." >>"$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # Files that don't go into the APK: the manifest written after a release, the handoff
+          # notes, and the workflows themselves.
+          changed="$(git diff --name-only "$last"..HEAD -- . ':!update.json' ':!HANDOFF.md' ':!.github/**')"
+          if [ -n "$changed" ]; then
+            echo "build=true" >>"$GITHUB_OUTPUT"
+            {
+              echo "Building: changes since $last"
+              echo '```'
+              git diff --stat "$last"..HEAD -- . ':!update.json' ':!HANDOFF.md' ':!.github/**'
+              echo '```'
+            } >>"$GITHUB_STEP_SUMMARY"
+          else
+            echo "build=false" >>"$GITHUB_OUTPUT"
+            echo "Nothing to build: nothing changed since $last." >>"$GITHUB_STEP_SUMMARY"
+          fi
+
   stock-quick-looks:
     name: Render bundled brush previews
+    needs: prepare
+    if: needs.prepare.outputs.build == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -56,7 +111,8 @@ jobs:
 
   apk:
     name: Theme APK (arm64)
-    needs: stock-quick-looks
+    needs: [prepare, stock-quick-looks]
+    if: needs.prepare.outputs.build == 'true' && needs.stock-quick-looks.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     steps:
@@ -64,16 +120,6 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
-
-      - name: Sync with upstream
-        if: github.event_name == 'schedule'
-        run: |
-          git config user.name "theme-bot"
-          git config user.email "theme-bot@users.noreply.github.com"
-          git remote add upstream https://github.com/bearcraft-studios/procraft.git
-          git fetch upstream main
-          git merge --no-edit upstream/main
-          git push origin HEAD:main
 
       - uses: actions/download-artifact@v4
         with:
@@ -154,7 +200,7 @@ jobs:
           sha="$(sha256sum dist/*.apk | awk '{print $1}')"
           gh release create "${{ steps.v.outputs.tag }}" dist/*.apk \
             --title "ProCraft Theme ${{ steps.v.outputs.version }} (upstream ${{ steps.v.outputs.upstream }})" \
-            --notes "Theme-modded ProCraft: Soft Blossom (rose), Bluebell (blue) and Matcha (green), switchable in Actions › Prefs › Theme, each dark and light. Built from main at $(git rev-parse --short HEAD). APK SHA-256: $sha" \
+            --notes "Theme-modded ProCraft: Soft Blossom (rose), Bluebell (blue), Matcha (green) and Peach Oolong (peach), switchable in Actions › Prefs › Theme, each dark and light. Built from main at $(git rev-parse --short HEAD). APK SHA-256: $sha" \
             --latest
           # update.json: what the app's update check falls back to through the jsDelivr CDN when
           # api.github.com is slow or blocked (no rate limits there either)
