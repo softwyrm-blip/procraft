@@ -515,10 +515,10 @@ private fun ActionPicker(
     // the page's title, where its way back goes, its rows and the one blue (in a list of its own,
     // the button's, else the first)
     val (title, back) = when (page) {
-        PickerPage.ACTIONS -> "Set Action" to null
-        PickerPage.ADJUSTMENTS -> "Adjustments" to PickerPage.ACTIONS
-        PickerPage.BRUSH_SETS -> "Brush Set" to PickerPage.ACTIONS
-        PickerPage.BRUSHES -> "Brushes" to PickerPage.BRUSH_SETS
+        PickerPage.ACTIONS -> tr("Set Action") to null
+        PickerPage.ADJUSTMENTS -> tr("Adjustments") to PickerPage.ACTIONS
+        PickerPage.BRUSH_SETS -> tr("Brush Set") to PickerPage.ACTIONS
+        PickerPage.BRUSHES -> tr("Brushes") to PickerPage.BRUSH_SETS
     }
     val rows: List<PickerRow> = when (page) {
         PickerPage.ACTIONS -> QuickAction.LISTED.map { a ->

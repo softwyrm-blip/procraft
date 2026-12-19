@@ -347,7 +347,7 @@ fun ColorPanel(vm: CanvasViewModel, arrowX: Dp, screenHeight: Dp, modifier: Modi
                 History(vm, c)
                 vm.palettes.getOrNull(vm.defaultPalette)?.let { p ->
                     Box(Modifier.fillMaxWidth().height(44.dp)) {
-                        Text(p.name, color = Pc.PanelTitle, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.padding(start = 21.dp, top = 13.dp))
+                        Text(paletteTitle(p.name), color = Pc.PanelTitle, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.padding(start = 21.dp, top = 13.dp))
                     }
                     SwatchGrid(vm, c, vm.defaultPalette, p, Modifier.padding(horizontal = 8.dp))
                 }
@@ -631,7 +631,7 @@ private fun FloatingPalettes(vm: CanvasViewModel, c: ColorPick) {
                         }
                     }
                     Text(
-                        p.name,
+                        paletteTitle(p.name),
                         color = Pc.PanelTitle,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -1558,7 +1558,7 @@ private fun Palettes(vm: CanvasViewModel, c: ColorPick, listHeight: Dp) {
             ) {
                 // drawn in a 21 x 32 frame, shown as it is
                 Icon(icon, contentDescription = null, tint = if (on) Color.White else Pc.PanelTitle, modifier = Modifier.requiredSize(21.dp, 32.dp))
-                Text(label, color = if (on) Color.White else Pc.PanelTitle, fontSize = 15.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.padding(start = 6.dp))
+                Text(tr(label), color = if (on) Color.White else Pc.PanelTitle, fontSize = 15.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.padding(start = 6.dp))
             }
         }
     }
@@ -1586,7 +1586,7 @@ private fun Palettes(vm: CanvasViewModel, c: ColorPick, listHeight: Dp) {
                                 renaming = null
                             }
                         } else {
-                            Text(p.name, color = Pc.PanelTitle, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.clickable { renaming = i })
+                            Text(paletteTitle(p.name), color = Pc.PanelTitle, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.clickable { renaming = i })
                         }
                     }
                     PaletteMenu(vm, i)
@@ -2079,13 +2079,20 @@ private fun HistoryStrip(vm: CanvasViewModel, c: ColorPick) {
  * The short panel's last block: the colour history (a 44 header and the strip) or the active
  * palette (a 34 header and its grid), whichever its "•••" menu picked.
  */
+/** A palette's name as it shows: the two built-in palettes are translated, the rest as named. */
+private fun paletteTitle(name: String): String = when (name) {
+    "Basics" -> tr("Basics")
+    "Earth" -> tr("Earth")
+    else -> name
+}
+
 @Composable
 private fun ShortBottom(vm: CanvasViewModel, c: ColorPick) {
     val palette = vm.palettes.getOrNull(vm.defaultPalette)
     val history = vm.colorHistoryShown || palette == null
     Box(Modifier.fillMaxWidth().height(if (history) 44.dp else 34.dp)) {
         Text(
-            if (history) tr("History") else palette?.name.orEmpty(),
+            if (history) tr("History") else paletteTitle(palette?.name.orEmpty()),
             color = Pc.PanelTitle,
             fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold,
@@ -2129,7 +2136,7 @@ private fun ShortBottomMenu(vm: CanvasViewModel, history: Boolean, modifier: Mod
                             }.padding(start = 20.dp, end = 19.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(label, color = Pc.MenuInk, fontSize = 18.sp, maxLines = 1, modifier = Modifier.weight(1f))
+                            Text(tr(label), color = Pc.MenuInk, fontSize = 18.sp, maxLines = 1, modifier = Modifier.weight(1f))
                             Radio(on == history)
                         }
                     }
@@ -2176,7 +2183,7 @@ private val Modes = listOf(
 private fun ModeTabs(vm: CanvasViewModel) {
     Row(Modifier.fillMaxWidth().height(70.dp)) {
         for ((mode, icon, label) in Modes) {
-            ModeTab(icon, label, selected = vm.colorMode == mode, Modifier.weight(1f)) { vm.colorMode = mode }
+            ModeTab(icon, tr(label), selected = vm.colorMode == mode, Modifier.weight(1f)) { vm.colorMode = mode }
         }
     }
 }

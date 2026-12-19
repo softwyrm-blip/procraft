@@ -794,7 +794,7 @@ impl CanvasSession {
             if !trial.delete_layer(id) {
                 return None;
             }
-            let name = format!("Layer {}", trial.layers().len());
+            let name = crate::trf("Layer {0}", &[("0", &trial.layers().len())]);
             trial.rename(empty, &name);
             *d = trial;
             Some(())

@@ -639,7 +639,7 @@ fun GalleryScreen(vm: CanvasViewModel) {
                     GalleryAction.PHOTO -> tr("Photo")
                     GalleryAction.STACK -> tr("Stack")
                     GalleryAction.PREVIEW -> tr("Preview")
-                    GalleryAction.SHARE -> "Share"
+                    GalleryAction.SHARE -> tr("Share")
                     GalleryAction.DUPLICATE -> tr("Duplicate")
                     GalleryAction.DELETE -> tr("Delete")
                     GalleryAction.MORE -> tr("More")
@@ -1381,7 +1381,7 @@ private fun SwipeActions(open: Float, modifier: Modifier, onShare: (androidx.com
                     .background(if (delete) SwipeDeleteFill else SwipePillFill).clickable(onClick = action),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(label, color = if (delete) Color.White else SwipePillInk, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text(tr(label), color = if (delete) Color.White else SwipePillInk, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
             }
         }
     }
@@ -1940,7 +1940,7 @@ private fun NewCanvasPanel(
             )
             }
         }
-        PresetRow("Screen Size", "$sw × ${sh}px", CanvasPreset.chip(CanvasPreset.P3), Modifier.padding(horizontal = 9.dp).height(38.dp).clip(CircleShape).background(Pc.LightRowStrong)) { onScreenSize(sw, sh) }
+        PresetRow(tr("Screen Size"), "$sw × ${sh}px", CanvasPreset.chip(CanvasPreset.P3), Modifier.padding(horizontal = 9.dp).height(38.dp).clip(CircleShape).background(Pc.LightRowStrong)) { onScreenSize(sw, sh) }
         // 1 under it, as tall: the picture on the clipboard, its size and profile
         if (clipboard != null) {
             PresetRow(

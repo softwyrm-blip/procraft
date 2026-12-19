@@ -196,7 +196,7 @@ fn button(action: GalleryAction) -> GalleryButton {
         GalleryAction::Delete => ("Delete", 70.0),
         GalleryAction::More => ("More", 61.0),
     };
-    GalleryButton { action, label: label.to_owned(), width }
+    GalleryButton { action, label: crate::tr(label).to_owned(), width }
 }
 
 /// The gallery's title row in a window `width` wide (`landscape`: wider than tall): the title

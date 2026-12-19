@@ -332,7 +332,7 @@ private fun GuideToolbar(vm: CanvasViewModel, modifier: Modifier, onChip: () -> 
     if (screen.screenWidthDp > screen.screenHeightDp) {
         val slider = guideSlider(screen.screenWidthDp.dp)
         OptionsPanel(screen.screenWidthDp.dp - 16.dp, 137.dp, modifier, 16.dp) {
-            KindsSwitch(546.dp, GUIDE_KINDS.map { (k, label, w) -> Kind(k.icon(), label, w) }, GUIDE_KINDS.indexOfFirst { it.first == g.kind }) {
+            KindsSwitch(546.dp, GUIDE_KINDS.map { (k, label, w) -> Kind(k.icon(), tr(label), w) }, GUIDE_KINDS.indexOfFirst { it.first == g.kind }) {
                 vm.chooseGuideKind(GUIDE_KINDS[it].first)
             }
             Spacer(Modifier.height(16.dp))
@@ -361,7 +361,7 @@ private fun GuideToolbar(vm: CanvasViewModel, modifier: Modifier, onChip: () -> 
     // kinds and its sliders narrower with it (they ran off its sides, Symmetry out of reach: discord)
     val fit = guideUpright(windowWidth())
     OptionsPanel(fit.panel, 199.dp, modifier, 16.dp) {
-        KindsSwitch(fit.kinds, GUIDE_KINDS.map { (k, label, w) -> Kind(k.icon(), label, w) }, GUIDE_KINDS.indexOfFirst { it.first == g.kind }) {
+        KindsSwitch(fit.kinds, GUIDE_KINDS.map { (k, label, w) -> Kind(k.icon(), tr(label), w) }, GUIDE_KINDS.indexOfFirst { it.first == g.kind }) {
             vm.chooseGuideKind(GUIDE_KINDS[it].first)
         }
         Spacer(Modifier.height(14.dp))

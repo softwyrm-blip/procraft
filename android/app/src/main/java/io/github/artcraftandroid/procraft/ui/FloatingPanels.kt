@@ -544,16 +544,16 @@ internal fun floatingWindowSlots(order: List<LayoutPiece>): List<Pair<LayoutPiec
 
 /** A floating piece's name, on its tab. */
 internal fun pieceTitle(piece: LayoutPiece): String = when (piece) {
-    LayoutPiece.LAYERS -> "Layers"
-    LayoutPiece.BRUSHES -> "Brush library"
-    LayoutPiece.COLOURS -> "Colors"
-    LayoutPiece.ACTIONS -> "Actions"
-    LayoutPiece.ADJUSTMENTS -> "Adjustments"
-    LayoutPiece.ADJUSTING -> "Adjustment"
-    LayoutPiece.SELECTION -> "Selection"
-    LayoutPiece.TRANSFORM -> "Transform"
-    LayoutPiece.LIQUIFY -> "Liquify"
-    LayoutPiece.REFERENCE -> "Reference"
+    LayoutPiece.LAYERS -> tr("Layers")
+    LayoutPiece.BRUSHES -> tr("Brush library")
+    LayoutPiece.COLOURS -> tr("Colors")
+    LayoutPiece.ACTIONS -> tr("Actions")
+    LayoutPiece.ADJUSTMENTS -> tr("Adjustments")
+    LayoutPiece.ADJUSTING -> tr("Adjustment")
+    LayoutPiece.SELECTION -> tr("Selection")
+    LayoutPiece.TRANSFORM -> tr("Transform")
+    LayoutPiece.LIQUIFY -> tr("Liquify")
+    LayoutPiece.REFERENCE -> tr("Reference")
 }
 
 /** The Actions panel or the Adjustments menu floating where the layout has it, at the floating windows' size. */
