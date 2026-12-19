@@ -1,7 +1,7 @@
 {
-  "version": "0.0.9-theme.25",
-  "tag": "theme-0.0.9-theme.25-25",
-  "apkUrl": "https://github.com/softwyrm-blip/procraft/releases/download/theme-0.0.9-theme.25-25/procraft-theme-0.0.9-theme.25-arm64.apk",
-  "sha256": "e1bca169d364a6ec6abc2b230aa3c24d41c568eb4254dce01bdb05e8b5134271",
+  "version": "0.0.9-theme.26",
+  "tag": "theme-0.0.9-theme.26-26",
+  "apkUrl": "https://github.com/softwyrm-blip/procraft/releases/download/theme-0.0.9-theme.26-26/procraft-theme-0.0.9-theme.26-arm64.apk",
+  "sha256": "68cdd7c38a719eb09469fcdf0b3695360cd42a342582b51431dcaafef44f5170",
   "notes": "主题改版：奶油玫瑰 / 铃兰蓝 / 抹茶奶绿 / 蜜桃乌龙，可在 扳手 › 偏好设置 › 主题 切换。"
 }
