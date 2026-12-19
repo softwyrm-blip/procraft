@@ -157,6 +157,12 @@ private val RingInner = 124.dp
 private val DiscRadius = 105.dp
 private val HarmonyRadius = 149.dp
 
+/**
+ * The full disc picker's side in the panel: 300 instead of the measured 364, so the hue ring
+ * leaves room for the colour history and palette below it without scrolling.
+ */
+private val DiscSide = 300.dp
+
 // The hue controls are not linear in hue: the core keeps the hues measured at evenly spaced
 // points along each (the classic slider's 25, the disc's ring's 49), for drawing them
 private val SliderHues = hueStops(HueControl.SLIDER).toFloatArray()
@@ -934,8 +940,9 @@ private fun rememberPickerPicture(key: Any, side: Int, p3: Boolean, make: (Int) 
 }
 
 /**
- * The disc picker, 364 square: a hue ring (radii 124 to 182, the hue scale running anticlockwise
- * from the right) around the saturation/brightness disc (radius 105).
+ * The disc picker, 300 square in the panel (240 compact, 364 as measured): a hue ring (radii 124 to
+ * 182 of 364, scaled) with the hue scale running anticlockwise from the right, around the
+ * saturation/brightness disc (radius 105 of 364, scaled).
  */
 @Composable
 private fun Disc(c: ColorPick, compact: Boolean = false, short: Boolean = false, m: ModelColor? = null) {
@@ -951,7 +958,7 @@ private fun Disc(c: ColorPick, compact: Boolean = false, short: Boolean = false,
     val pick by rememberUpdatedState(c)
     val density = LocalDensity.current
     // compact, the whole picker is 240 across instead of 364
-    val k = if (compact) 240f / 364f else 1f
+    val k = if (compact) 240f / 364f else DiscSide / 364.dp
     val discRadius = DiscRadius * k
     val ringInner = RingInner * k
     val ringOuter = RingOuter * k
@@ -1126,7 +1133,7 @@ private fun ModelDisc(m: ModelColor, compact: Boolean, short: Boolean) {
     val pick by rememberUpdatedState(m)
     val density = LocalDensity.current
     // compact, the whole picker is 240 across instead of 364
-    val k = if (compact) 240f / 364f else 1f
+    val k = if (compact) 240f / 364f else DiscSide / 364.dp
     val discRadius = DiscRadius * k
     val ringInner = RingInner * k
     val ringOuter = RingOuter * k

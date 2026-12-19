@@ -154,3 +154,6 @@
 14. **主题对比度自检脚本（theme.20 之后）**
    - 新增 `tools/theme_contrast.py`：直接从 `Theme.kt` 解析四主题 × 浅/深色的 token（SelectedRow/PickedRow/SelectedRowInk/BarGlyph/ColorRing/ThemeAccent/Bar + `themed()` 灰阶 ramp 的 Python 复刻），计算 WCAG 对比度与 OKLab ΔE，检查 92 项（选中行文字、选中行 vs 普通行可辨度、强调色在面板/顶栏、白字在强调色填充上等）。运行：`python tools/theme_contrast.py`（0 failed 才通过）。
    - 根据脚本结果微调 `Theme.kt`：浅色选中行加深（BLOSSOM `#EAA4BA`/`#5A1F38`、BLUEBELL `#95B8E4`/`#14305A`、MATCHA `#98C492`/`#184024`、PEACH `#EAA67D`/`#5A2A10`），PickedRow 为同色系更浅一档（`#EFBACB`/`#AFC9EA`/`#B1D2AD`/`#EFBC9D`），深色选中行也略提亮（BLOSSOM `#683C55`/`#573146`、PEACH `#75472C`/`#5C3925`）；浅色强调色加深（BLOSSOM `#C25D77`、PEACH `#B5653E`），深色强调色改为中明度（`#DD7189`/`#6694CE`/`#66A072`/`#CB8155`）使白字填充与面板文字都达标；浅色 ColorRing 加深（`#BC7C90`/`#6F93C6`/`#6A9474`/`#C28258`）。脚本当前 92 项全部 PASS。
+
+15. **色轮缩小（用户反馈，theme.22）**
+   - `ColorPanel.kt` 新增 `DiscSide = 300.dp`；`Disc` 与 `ModelDisc` 的缩放 `k = if (compact) 240f/364f else DiscSide / 364.dp`（原来全尺寸是 1f=364dp）。所有半径/绘制/触摸坐标都用 k 等比缩放，交互逻辑不变；面板高度因此减少 64dp，历史记录与调色板不用滚动就能看到。
