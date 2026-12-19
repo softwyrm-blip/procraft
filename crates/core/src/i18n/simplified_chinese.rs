@@ -997,6 +997,7 @@ pub(super) const MESSAGES: &super::Messages = &[
     ("Open Layers", "打开图层面板"),
     ("Open Layers panel", "打开图层面板"),
     ("Open group", "开放群体"),
+    ("Open in browser", "用浏览器打开"),
     ("Open or import", "打开或导入"),
     (
         "Opening a PDF needs pdftoppm: install poppler-utils from your system's packages.",

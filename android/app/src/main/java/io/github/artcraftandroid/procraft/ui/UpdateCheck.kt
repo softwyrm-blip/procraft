@@ -8,10 +8,22 @@ import java.net.URL
 /** Where this mod's releases are published: the fork whose workflow builds the themed APKs. */
 internal const val UPDATE_REPO = "softwyrm-blip/procraft"
 
+/** GitHub download mirrors tried after the direct address, in order, for networks where GitHub is slow or blocked. */
+internal val UPDATE_MIRRORS = listOf(
+    "https://gh.llkk.cc/",
+    "https://hk.gh-proxy.com/",
+    "https://gh-proxy.com/",
+    "https://ghfast.top/",
+    "https://ghproxy.net/",
+)
+
 /** What checking [UPDATE_REPO]'s latest release found. */
 internal sealed interface UpdateResult {
-    /** A release newer than the one running: its version, notes and arm64 APK address (empty if the release has none). */
-    data class Newer(val version: String, val notes: String, val apkUrl: String) : UpdateResult
+    /**
+     * A release newer than the one running: its version, notes, arm64 APK address (empty if the
+     * release has none) and the APK's SHA-256 as the release notes give it (empty if they don't).
+     */
+    data class Newer(val version: String, val notes: String, val apkUrl: String, val sha256: String = "") : UpdateResult
 
     /** The latest release is the one running. */
     data object Latest : UpdateResult
@@ -65,7 +77,9 @@ internal fun checkForUpdate(currentVersion: String): UpdateResult {
                 }
             }
         }
-        UpdateResult.Newer(version, json.optString("body").trim(), apkUrl)
+        val notes = json.optString("body").trim()
+        val sha = Regex("(?i)sha-?256[:：]?\\s*([0-9a-f]{64})").find(notes)?.groupValues?.getOrNull(1)?.lowercase() ?: ""
+        UpdateResult.Newer(version, notes, apkUrl, sha)
     } catch (e: Exception) {
         UpdateResult.Failed(e.message ?: tr("Couldn't connect. Check your internet connection."))
     } finally {
@@ -137,6 +151,49 @@ internal fun downloadApk(url: String, target: java.io.File, onProgress: (Int) ->
     } catch (e: Exception) {
         false
     }
+}
+
+/** [file]'s SHA-256 as lowercase hex, or "" if it can't be read. */
+internal fun sha256Of(file: java.io.File): String = try {
+    val digest = java.security.MessageDigest.getInstance("SHA-256")
+    file.inputStream().use { input ->
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val n = input.read(buffer)
+            if (n < 0) break
+            digest.update(buffer, 0, n)
+        }
+    }
+    digest.digest().joinToString("") { "%02x".format(it) }
+} catch (e: Exception) {
+    ""
+}
+
+/**
+ * Downloads an update into [target], trying each address in [urls] in turn (the direct GitHub
+ * address, then [UPDATE_MIRRORS]) until one delivers a file whose SHA-256 is [expectedSha256]
+ * (when the release gave one). [onProgress] is called with 0..100 as each attempt goes.
+ * Blocking: call it on an IO dispatcher.
+ */
+internal fun downloadUpdate(
+    urls: List<String>,
+    target: java.io.File,
+    expectedSha256: String,
+    onProgress: (Int) -> Unit,
+): Boolean {
+    for (url in urls) {
+        if (url.isEmpty()) continue
+        target.delete()
+        onProgress(0)
+        val arrived = downloadApk(url, target, onProgress)
+        if (!arrived) continue
+        if (expectedSha256.isNotEmpty() && sha256Of(target) != expectedSha256) {
+            target.delete()
+            continue
+        }
+        return true
+    }
+    return false
 }
 
 /** Whether [file] is one of our APKs at [expectedVersion] (its package and version name match). */

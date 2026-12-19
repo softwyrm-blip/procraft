@@ -151,7 +151,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          sha="$(sha256sum dist/*.apk | awk '{print $1}')"
           gh release create "${{ steps.v.outputs.tag }}" dist/*.apk \
             --title "ProCraft Theme ${{ steps.v.outputs.version }} (upstream ${{ steps.v.outputs.upstream }})" \
-            --notes "Theme-modded ProCraft: Soft Blossom (rose) and Bluebell (blue), switchable in Actions › Prefs › Theme, each dark and light. Built from main at $(git rev-parse --short HEAD)." \
+            --notes "Theme-modded ProCraft: Soft Blossom (rose), Bluebell (blue) and Matcha (green), switchable in Actions › Prefs › Theme, each dark and light. Built from main at $(git rev-parse --short HEAD). APK SHA-256: $sha" \
             --latest

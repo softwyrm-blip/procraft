@@ -682,6 +682,17 @@ fun ActionsPanel(vm: CanvasViewModel, arrowX: Dp, modifier: Modifier = Modifier)
             },
             action = tr("Download"),
             cancel = tr("Later"),
+            extra = tr("Open in browser"),
+            onExtra = { r ->
+                updateFound = null
+                val url = r.apkUrl.ifEmpty { "https://github.com/$UPDATE_REPO/releases" }
+                runCatching {
+                    context.startActivity(
+                        android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                }
+            },
             destructive = false,
             onCancel = { updateFound = null },
             onAction = { r ->
@@ -704,8 +715,9 @@ fun ActionsPanel(vm: CanvasViewModel, arrowX: Dp, modifier: Modifier = Modifier)
                     scope.launch {
                         val file = updateFile(context)
                         val main = android.os.Handler(android.os.Looper.getMainLooper())
+                        val urls = listOf(r.apkUrl) + UPDATE_MIRRORS.map { it + r.apkUrl }
                         val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                            downloadApk(r.apkUrl, file) { p -> main.post { updatePercent = p } }
+                            downloadUpdate(urls, file, r.sha256) { p -> main.post { updatePercent = p } }
                         }
                         updateDownloading = false
                         when {
