@@ -45,11 +45,29 @@ internal fun versionOfTag(tag: String): String {
     return rest.substring(0, cut)
 }
 
+/** CDN copies of update.json (written by the workflow at each release), tried when the GitHub API fails. */
+internal val UPDATE_MANIFESTS = listOf(
+    "https://cdn.jsdelivr.net/gh/softwyrm-blip/procraft@main/update.json",
+    "https://fastly.jsdelivr.net/gh/softwyrm-blip/procraft@main/update.json",
+)
+
 /**
  * Asks GitHub for the latest release of [UPDATE_REPO] and compares it with [currentVersion]
- * (the running app's version name). Blocking: call it on an IO dispatcher.
+ * (the running app's version name); if the API can't be reached (blocked, slow, rate-limited),
+ * falls back to the jsDelivr copies of update.json. Blocking: call it on an IO dispatcher.
  */
 internal fun checkForUpdate(currentVersion: String): UpdateResult {
+    val api = checkGitHubApi(currentVersion)
+    if (api !is UpdateResult.Failed) return api
+    for (url in UPDATE_MANIFESTS) {
+        val viaCdn = checkManifest(url, currentVersion)
+        if (viaCdn !is UpdateResult.Failed) return viaCdn
+    }
+    return api
+}
+
+/** The latest release straight from the GitHub API. */
+private fun checkGitHubApi(currentVersion: String): UpdateResult {
     var conn: HttpURLConnection? = null
     return try {
         conn = (URL("https://api.github.com/repos/$UPDATE_REPO/releases/latest").openConnection() as HttpURLConnection).apply {
@@ -80,6 +98,30 @@ internal fun checkForUpdate(currentVersion: String): UpdateResult {
         val notes = json.optString("body").trim()
         val sha = Regex("(?i)sha-?256[:：]?\\s*([0-9a-f]{64})").find(notes)?.groupValues?.getOrNull(1)?.lowercase() ?: ""
         UpdateResult.Newer(version, notes, apkUrl, sha)
+    } catch (e: Exception) {
+        UpdateResult.Failed(e.message ?: tr("Couldn't connect. Check your internet connection."))
+    } finally {
+        conn?.disconnect()
+    }
+}
+
+/** The latest release as update.json on the CDN says it. */
+private fun checkManifest(url: String, currentVersion: String): UpdateResult {
+    var conn: HttpURLConnection? = null
+    return try {
+        conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 10_000
+            readTimeout = 10_000
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("User-Agent", "ProCraft-Theme")
+        }
+        val code = conn.responseCode
+        if (code != 200) return UpdateResult.Failed(tr("The server answered {0}.", code.toString()))
+        val json = JSONObject(conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
+        val version = json.optString("version")
+        if (version.isEmpty()) return UpdateResult.Failed(tr("What came back can't be read."))
+        if (version == currentVersion) return UpdateResult.Latest
+        UpdateResult.Newer(version, json.optString("notes").trim(), json.optString("apkUrl"), json.optString("sha256").lowercase())
     } catch (e: Exception) {
         UpdateResult.Failed(e.message ?: tr("Couldn't connect. Check your internet connection."))
     } finally {

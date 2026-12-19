@@ -156,3 +156,21 @@ jobs:
             --title "ProCraft Theme ${{ steps.v.outputs.version }} (upstream ${{ steps.v.outputs.upstream }})" \
             --notes "Theme-modded ProCraft: Soft Blossom (rose), Bluebell (blue) and Matcha (green), switchable in Actions › Prefs › Theme, each dark and light. Built from main at $(git rev-parse --short HEAD). APK SHA-256: $sha" \
             --latest
+          # update.json: what the app's update check falls back to through the jsDelivr CDN when
+          # api.github.com is slow or blocked (no rate limits there either)
+          VERSION="${{ steps.v.outputs.version }}" TAG="${{ steps.v.outputs.tag }}" SHA="$sha" python3 - <<'PY'
+          import json, os
+          v = os.environ["VERSION"]; tag = os.environ["TAG"]; sha = os.environ["SHA"]
+          data = {
+              "version": v,
+              "tag": tag,
+              "apkUrl": f"https://github.com/softwyrm-blip/procraft/releases/download/{tag}/procraft-theme-{v}-arm64.apk",
+              "sha256": sha,
+              "notes": "主题改版：奶油玫瑰 / 铃兰蓝 / 抹茶奶绿，可在 扳手 › 偏好设置 › 主题 切换。",
+          }
+          open("update.json", "w", encoding="utf-8").write(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+          PY
+          git add update.json
+          git -c user.name="theme-bot" -c user.email="theme-bot@users.noreply.github.com" commit -m "chore: update manifest for ${{ steps.v.outputs.tag }}" || true
+          git pull --rebase origin main
+          git push origin HEAD:main
