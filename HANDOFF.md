@@ -161,10 +161,17 @@
 15. **色轮缩小（用户反馈，theme.22）**
    - `ColorPanel.kt` 新增 `DiscSide = 300.dp`；`Disc` 与 `ModelDisc` 的缩放 `k = if (compact) 240f/364f else DiscSide / 364.dp`（原来全尺寸是 1f=364dp）。所有半径/绘制/触摸坐标都用 k 等比缩放，交互逻辑不变；面板高度因此减少 64dp，历史记录与调色板不用滚动就能看到。
 
-16. **收尾三件套（2026-12-19 晚，待构建）**
+16. **收尾三件套（2026-12-19 晚，theme.25）**
    - **关于页版本号汉化**：`GalleryScreen.kt` 的 `AboutApp` 原来用 Kotlin 字符串模板拼 `"Version ${versionName} Build ${versionCode}"`（没走 `tr()`，中文界面显示英文），改为 `tr("Version {0} Build {1}", info.versionName, ...)`，直接复用已有词条 `版本 {0}，构建 {1}`（iOS 端也用同一条，无需新增词条）。
    - **ibis-brushes 插件简体中文补全**：上游 `f989350a` 在 `plugins/ibis-brushes/src/studio.rs` 新增文案 `{0}: built in, no need to attach`，但 27 种语言的 `locales` 全都没加，导致 `check_i18n.py --complete` 报 zh-Hans 缺失。已在 `plugins/ibis-brushes/manifest.json` 的 `zh-Hans` 补 `"{0} : 内置，无需附加"`（与相邻词条 `"{0} : 附上图片"` 格式一致、按 key 排序），并**同步重打了内置插件包** `crates/core/bundled-plugins/ibis-brushes.craft-plugin`、更新 `sources.txt` 里 ibis-brushes 的摘要（新摘要 `6a5b56f6…`）。
      - **没有 Rust 时怎么重打包**：`pack_plugin_v2.py` 需要 cargo 编译 wasm，但这次只改了语言数据、`plugin.wasm` 一个字节都没动。做法是用 Python `zipfile` 按 `tools/pack_plugin_v2.py` 的 `pack()` 原样重建：manifest（去掉 locales、`json.dumps(..., ensure_ascii=False, separators=(',', ':'))`）、原 `plugin.wasm`、新的 `assets/procraft-locales.json`（同样紧凑 JSON）、`README.md`、`assets/pictures.bin`，顺序和 `entry()` 元数据（1980-01-01、0o644、DEFLATE）照旧。摘要算法：`sha256(digest(plugins/ibis-brushes) + digest(sdk/procraft-plugin))`（`digest` 来自 `tools/pack_plugin.py`）。改完用 Python 复刻 `crates/core/src/bundled.rs` 里 `each_holds_up_as_a_plugin_file_and_is_its_folder_as_it_is_now` 的 4 条断言自检全部通过。**以后改插件 manifest 的 locales 也要这样做（或装 Rust 后跑 `python tools/pack_plugin.py --bundle`），否则 CI 的 Rust 测试会挂。**
    - **定时构建去重**：`theme-apk.yml` 原来每周一不管有没有变化都完整构建 17–25 分钟并发布一个新版本（版本号随 run 号递增，等于每周都推一个内容相同的「新版本」）。现在新增 `prepare` job：定时任务先合并上游，再 `git diff --name-only <最近 theme-* tag>..HEAD`（排除 `update.json`、`HANDOFF.md`、`.github/**`），没变化就 `build=false`，`stock-quick-looks` 和 `apk` 都跳过、不发 Release；手动触发（`workflow_dispatch`）始终构建。判定结果和改动文件统计会写进该次运行的 Summary。`apk` 里原来的「Sync with upstream」步骤已挪进 `prepare`，不会再重复合并。
    - **Release 说明补全主题**：`gh release create --notes` 里原来只写了 Soft Blossom / Bluebell / Matcha，补上 `Peach Oolong (peach)`（`update.json` 的 notes 之前已含蜜桃乌龙）。
    - 验证：`python tools/check_i18n.py --catalog --complete 2>&1 | grep zh-Hans` 为空（zh-Hans 0 缺失）；`python tools/theme_contrast.py` 仍 92 项 0 failed；工作流判定脚本在本地克隆上模拟了「定时无变化 → build=false」「手动 → build=true」「改了 crates → build=true」「只改 HANDOFF → 不触发」四种情形，结果符合预期。
+   - 本轮构建结果：Release `theme-0.0.9-theme.25-25`（run 50490532809，成功；`update.json` 已由工作流提交回 main）。
+
+17. **色环居中修复（用户反馈，theme.26）**
+   - 现象：颜色面板的「色轮」页色环整体偏左，左边几乎贴面板边、右边空一大块（用户截图实测：面板宽 634px≈376dp，环直径 479px≈284dp，环中心比面板中心偏左 67.5px≈40dp）。
+   - 原因：面板 `PanelWidth = 376.dp`，`Disc`/`ModelDisc` 的 `Box` 用的是固定 `padding(start = 6.dp)`，而父 `Column` 是左对齐——最初 `DiscSide = 364.dp` 时 6+364+6 正好占满 376，看起来是居中的；后来缩到 300、284 后没有改成居中，所以偏左 46−6=40dp。`Harmony` 用的是 `PanelWidth / 2 - radius`，所以一直是对的；`Classic`/`ModelClassic` 用 `padding(horizontal = 16.dp)` + 344dp 也正好 376；`Value` 是 fillMaxWidth 不受影响；紧凑/悬浮选择器（`compact = true`）是 10 + 240 + 10 = 260 = `CompactWidth`，也是居中的。
+   - 修复：`ColorPanel.kt` 新增 `private val DiscInset = (PanelWidth - DiscSide) / 2`（=46dp），`Disc` 与 `ModelDisc` 的 `short` 与常规分支的 `start` 由 `6.dp` 改为 `DiscInset`（compact 分支仍 10dp 不动）。`Disc` 的 KDoc 也同步改为「[DiscSide] square, centred in it」。
+   - 以后若再改 `DiscSide`，`DiscInset` 会自动跟着居中，无需再手调。
