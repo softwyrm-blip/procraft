@@ -174,7 +174,7 @@ object Pc {
     val SelectedRow: Color get() = when (theme) {
         PcTheme.BLOSSOM -> fixed(0xFF683C55, 0xFFEAA4BA)
         PcTheme.BLUEBELL -> fixed(0xFF35538A, 0xFF95B8E4)
-        PcTheme.MATCHA -> fixed(0xFF355A42, 0xFF98C492)
+        PcTheme.MATCHA -> fixed(0xFF355A42, 0xFF86B980)
         PcTheme.PEACH -> fixed(0xFF75472C, 0xFFEAA67D)
     }
 
@@ -182,7 +182,7 @@ object Pc {
     val PickedRow: Color get() = when (theme) {
         PcTheme.BLOSSOM -> fixed(0xFF573146, 0xFFEFBACB)
         PcTheme.BLUEBELL -> fixed(0xFF2A4066, 0xFFAFC9EA)
-        PcTheme.MATCHA -> fixed(0xFF2A4535, 0xFFB1D2AD)
+        PcTheme.MATCHA -> fixed(0xFF2A4535, 0xFFA2C99E)
         PcTheme.PEACH -> fixed(0xFF5C3925, 0xFFEFBC9D)
     }
 

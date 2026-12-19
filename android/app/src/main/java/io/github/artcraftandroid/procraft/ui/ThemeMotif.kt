@@ -118,24 +118,6 @@ internal fun DrawScope.themeSliderWash(path: Path) {
     drawPath(path, brush)
 }
 
-/** A tiny theme mark on the thumb: a bead's centre, a capsule's dot or a leaf's vein. */
-internal fun DrawScope.themeThumbMark(rect: Rect) {
-    val c = rect.center
-    when (Pc.theme) {
-        PcTheme.BLOSSOM -> drawCircle(Pc.Accent.copy(alpha = 0.65f), radius = rect.height * 0.15f, center = c)
-        PcTheme.BLUEBELL -> drawCircle(Pc.Accent.copy(alpha = 0.62f), radius = rect.height * 0.13f, center = c)
-        PcTheme.MATCHA -> drawLine(
-            Pc.Accent.copy(alpha = 0.58f),
-            Offset(c.x - rect.width * 0.22f, c.y),
-            Offset(c.x + rect.width * 0.22f, c.y),
-            strokeWidth = 1.2.dp.toPx(),
-            cap = StrokeCap.Round,
-        )
-        PcTheme.PEACH -> drawCircle(Pc.Accent.copy(alpha = 0.62f), radius = rect.height * 0.14f, center = c)
-    }
-}
-
-
 /** A little peach: a round fruit with a leaf on top. */
 private fun DrawScope.peach(c: Offset, r: Float, ink: Color) {
     drawCircle(ink, radius = r * 0.72f, center = Offset(c.x, c.y + r * 0.16f))

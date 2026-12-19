@@ -711,7 +711,6 @@ fun BrushSlider(value: Float, onChange: (Float) -> Unit, modifier: Modifier = Mo
                 }
                 drawPath(knob, Pc.SliderThumb)
                 drawPath(knob, Pc.SliderThumbRim, style = Stroke(width = 1.3.dp.toPx()))
-                themeThumbMark(knobRect)
                 if (notches.any { kotlin.math.abs(it - value) < 1e-4f }) {
                     drawRoundRect(Pc.Accent, Offset((size.width - bar.width) / 2f, at.y + (thumb.height - bar.height) / 2f), bar, CornerRadius(bar.height / 2f))
                 }
