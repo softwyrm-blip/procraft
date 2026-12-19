@@ -12,6 +12,9 @@
          Restricted mode off, makes one; the app itself goes online for nothing -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- The in-app updater hands a downloaded APK to the system's installer (Android 8+) -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <application
         android:name=".ProCraftApplication"
         android:allowBackup="false"

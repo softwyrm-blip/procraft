@@ -339,7 +339,7 @@ pub(crate) fn artwork_name(dir: &Path) -> String {
     json.as_ref()
         .and_then(|j| j.get("name"))
         .and_then(serde_json::Value::as_str)
-        .unwrap_or("Untitled Artwork")
+        .unwrap_or(crate::tr(crate::DEFAULT_NAME))
         .to_owned()
 }
 

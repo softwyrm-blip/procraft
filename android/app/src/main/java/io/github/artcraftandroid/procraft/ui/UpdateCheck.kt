@@ -72,3 +72,105 @@ internal fun checkForUpdate(currentVersion: String): UpdateResult {
         conn?.disconnect()
     }
 }
+
+/** Where a downloaded update waits for the installer, in the app's cache (shared by FileProvider "updates"). */
+internal fun updateFile(context: android.content.Context): java.io.File =
+    java.io.File(java.io.File(context.cacheDir, "updates").apply { mkdirs() }, "procraft-update.apk")
+
+/**
+ * Downloads the APK at [url] into [target], calling [onProgress] with 0..100 as it goes (from the
+ * calling thread: call this off the main one). Follows GitHub's redirects to its asset store and
+ * returns whether the whole file arrived.
+ */
+internal fun downloadApk(url: String, target: java.io.File, onProgress: (Int) -> Unit): Boolean {
+    if (url.isEmpty()) return false
+    return try {
+        var current = URL(url)
+        var redirects = 0
+        var done = false
+        while (!done && redirects <= 5) {
+            val c = (current.openConnection() as HttpURLConnection).apply {
+                connectTimeout = 15_000
+                readTimeout = 30_000
+                instanceFollowRedirects = false
+                setRequestProperty("User-Agent", "ProCraft-Theme")
+            }
+            val code = c.responseCode
+            if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                val location = c.getHeaderField("Location")
+                c.disconnect()
+                if (location.isNullOrEmpty()) return false
+                current = URL(current, location)
+                redirects++
+                continue
+            }
+            if (code != 200) {
+                c.disconnect()
+                return false
+            }
+            val total = c.contentLengthLong
+            c.inputStream.use { input ->
+                target.parentFile?.mkdirs()
+                java.io.FileOutputStream(target).use { out ->
+                    val buffer = ByteArray(64 * 1024)
+                    var got = 0L
+                    var last = -1
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        out.write(buffer, 0, n)
+                        got += n
+                        if (total > 0) {
+                            val percent = ((got * 100) / total).toInt().coerceIn(0, 100)
+                            if (percent != last) {
+                                last = percent
+                                onProgress(percent)
+                            }
+                        }
+                    }
+                }
+            }
+            c.disconnect()
+            done = total <= 0 || target.length() == total
+        }
+        done
+    } catch (e: Exception) {
+        false
+    }
+}
+
+/** Whether [file] is one of our APKs at [expectedVersion] (its package and version name match). */
+@Suppress("DEPRECATION")
+internal fun apkMatches(context: android.content.Context, file: java.io.File, expectedVersion: String): Boolean {
+    val info = context.packageManager.getPackageArchiveInfo(file.absolutePath, 0) ?: return false
+    return info.packageName == context.packageName && info.versionName == expectedVersion
+}
+
+/** Whether the app may open the system's installer for an APK (always before Android 8). */
+internal fun canInstallApk(context: android.content.Context): Boolean =
+    android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O || context.packageManager.canRequestPackageInstalls()
+
+/** Opens the system screen where this app is allowed to install APKs. */
+internal fun openInstallSettings(context: android.content.Context) {
+    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+        runCatching {
+            context.startActivity(
+                android.content.Intent(
+                    android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    android.net.Uri.parse("package:${context.packageName}"),
+                ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }
+    }
+}
+
+/** Hands [file] to the system's installer; returns whether the installer was opened. */
+internal fun installApk(context: android.content.Context, file: java.io.File): Boolean = runCatching {
+    val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".files", file)
+    context.startActivity(
+        android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        },
+    )
+}.isSuccess

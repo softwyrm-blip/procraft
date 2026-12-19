@@ -213,6 +213,9 @@ fun ActionsPanel(vm: CanvasViewModel, arrowX: Dp, modifier: Modifier = Modifier)
     // a check of our releases under way, and what it found when there is a newer one
     var checkingUpdate by remember { mutableStateOf(false) }
     var updateFound by remember { mutableStateOf<UpdateResult.Newer?>(null) }
+    // an update downloading into the cache, and how far it has got (0..100)
+    var updateDownloading by remember { mutableStateOf(false) }
+    var updatePercent by remember { mutableStateOf(0) }
     var exportingVideo by remember { mutableStateOf(false) }
     // the plugin whose Remove was tapped on the Plugins tab, while it is asked about
     var removingPlugin by remember { mutableStateOf<PluginInfo?>(null) }
@@ -683,14 +686,44 @@ fun ActionsPanel(vm: CanvasViewModel, arrowX: Dp, modifier: Modifier = Modifier)
             onCancel = { updateFound = null },
             onAction = { r ->
                 updateFound = null
-                val url = r.apkUrl.ifEmpty { "https://github.com/$UPDATE_REPO/releases" }
-                runCatching {
-                    context.startActivity(
-                        android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
-                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
-                    )
+                if (r.apkUrl.isEmpty()) {
+                    // a release with no arm64 file: the releases page in the browser
+                    runCatching {
+                        context.startActivity(
+                            android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/$UPDATE_REPO/releases"))
+                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                    }
+                } else if (!canInstallApk(context)) {
+                    // Android 8+: the system asks once for permission to install from this app
+                    openInstallSettings(context)
+                    dialog = tr("Allow installing updates") to tr("Turn on \"Allow from this source\" for ProCraft, then check for updates again.")
+                } else if (!updateDownloading) {
+                    updateDownloading = true
+                    updatePercent = 0
+                    scope.launch {
+                        val file = updateFile(context)
+                        val main = android.os.Handler(android.os.Looper.getMainLooper())
+                        val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            downloadApk(r.apkUrl, file) { p -> main.post { updatePercent = p } }
+                        }
+                        updateDownloading = false
+                        when {
+                            !ok -> dialog = tr("Couldn't download the update.") to tr("Check your internet connection and try again.")
+                            !apkMatches(context, file, r.version) -> dialog = tr("Couldn't download the update.") to tr("The downloaded file doesn't match its release.")
+                            !installApk(context, file) -> dialog = tr("Couldn't open the installer.") to ""
+                        }
+                    }
                 }
             },
+        )
+    }
+    if (updateDownloading) {
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text(tr("Downloading update…")) },
+            text = { Text(tr("Downloading update… {0}%", updatePercent)) },
+            confirmButton = {},
         )
     }
 }

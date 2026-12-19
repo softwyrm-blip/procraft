@@ -52,6 +52,7 @@
    - `FloatingPanels.kt` `pieceTitle()`、`QuickMenuUi.kt` 页标题 tr。
    - Rust `crates/core/src/gallery.rs`：图库顶栏按钮 label 用 `crate::tr(label)`。
    - Rust `crates/core/src/layers.rs`：默认图层名 `format!("Layer {}")` → `crate::trf("Layer {0}", ...)`，新增 zh 词条 `Layer {0}` → `图层 {0}`。
+   - Rust `crates/core/src/lib.rs`：新建作品的默认名 `DEFAULT_NAME.to_owned()` → `crate::tr(DEFAULT_NAME).to_owned()`（否则新建画布标题显示英文 Untitled Artwork）；`folders.rs` 的 `artwork_name()` 兜底也改用 `crate::tr(crate::DEFAULT_NAME)`。
 
 6. `71038ea` + `9dbfd45` **笔刷名**：曾把 83 个英文专名笔刷（Aberdeen、Victoria Street 等）音译成中文，用户决定**不改笔刷专名**，已回退 `brush_names/zh-Hans.json`，仅保留 `BrushLibrary.kt` 左滑 `Reset` 的 tr 修复。**不要再翻译这些笔刷专名。**
 
@@ -64,8 +65,10 @@
      - 最新 → 对话框「当前已是最新版本（{0}）。」
      - 失败 → 对话框「无法检查更新。」+ 原因
      - 有新版 → `Alert`「发现新版本」显示版本号 + 更新说明（截 600 字），按钮「下载」用浏览器打开 APK 直链，「稍后」关闭。
-   - 未加任何新权限（仅用已有 INTERNET）。未做应用内下载/安装（方案 B 可在此基础上扩展：REQUEST_INSTALL_PACKAGES、复用 FileProvider authority `${applicationId}.files`、下载到 cache、校验、ACTION_VIEW 调系统安装器）。
-   - 新增 zh 词条：Update available / You're using the latest version ({0}). / Version {0} is ready to download. / …\n\n{1} / Download / Later。
+   - **后续已升级为完整应用内更新（方案 B）**：`UpdateCheck.kt` 新增 `updateFile()`（cache/updates/procraft-update.apk）、`downloadApk(url, target, onProgress)`（手动跟随 301/302/303/307/308 重定向到 GitHub 资产域名，64KB 缓冲，按 Content-Length 报 0..100 并校验长度）、`apkMatches()`（`getPackageArchiveInfo` 校验包名与 versionName）、`canInstallApk()` / `openInstallSettings()`（Android 8+ 未知来源安装权限，`ACTION_MANAGE_UNKNOWN_APP_SOURCES`）、`installApk()`（复用 FileProvider authority `${packageName}.files` + `ACTION_VIEW` + `application/vnd.android.package-archive`）。
+   - 清单新增 `REQUEST_INSTALL_PACKAGES`；`res/xml/shared_files.xml` 新增 `<cache-path name="updates" path="updates/" />`。
+   - `ActionsPanel.kt`：点「下载」后若未授权先跳系统授权页并提示「允许安装更新」；已授权则后台下载并显示「正在下载更新… {0}%」对话框，完成后校验并调起系统安装器；失败弹中文原因。
+   - 新增 zh 词条：Update available / You're using the latest version ({0}). / Version {0} is ready to download. / …\n\n{1} / Download / Later / Downloading update… / …{0}% / Allow installing updates / Turn on "Allow from this source"… / Couldn't download the update. / Check your internet connection and try again. / Couldn't open the installer.。
 
 8. `fb4323a` **笔刷收藏**
    - `CanvasViewModel.kt`：新增 `FAVORITES_SET = -2`；`favoriteBrushes: List<String>`（元素 `"set:index"`，按收藏顺序）存 SharedPreferences `"interface"` 键 `brush_favorites`（逗号分隔字符串）；`isBrushFavorite(b)`、`toggleBrushFavorite(b)`；`showSet(FAVORITES_SET)` 直接返回；原先 `shownSet != RECENT_SET` 的判断改为 `shownSet >= 0`（libraryChanged / newBrush / moveBrushSet / addBrushesRead / libraryOpens）。

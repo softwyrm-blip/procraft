@@ -3458,7 +3458,7 @@ impl CanvasSession {
         let most = procraft_engine::document::canvas_edge_most();
         CanvasSession::with_document(
             Document::new(width.min(most), height.min(most)),
-            DEFAULT_NAME.to_owned(),
+            crate::tr(DEFAULT_NAME).to_owned(),
             Vec::new(),
         )
     }
