@@ -1994,7 +1994,7 @@ private fun AboutApp(onRecover: () -> Unit, onShareLog: () -> Unit, onClose: () 
     val version = remember {
         runCatching {
             val info = context.packageManager.getPackageInfo(context.packageName, 0)
-            "Version ${info.versionName} Build ${androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(info)}"
+            tr("Version {0} Build {1}", info.versionName, androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(info))
         }.getOrDefault("")
     }
     Box(Modifier.fillMaxSize().background(AboutVeil).pointerInput(Unit) { awaitEachGesture { awaitFirstDown().consume() } }) {
