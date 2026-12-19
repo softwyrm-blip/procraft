@@ -26,6 +26,7 @@
    - 主题参数（`ThemeAccent` 与 `themed()` 里 `mixed(...)`）：
      - BLOSSOM 深色 `#1F1526 → #F8ECF2`，浅色 `#4A3340 → #F9EBEF`；强调色 深 `#E58A9B` / 浅 `#C9647C`
      - BLUEBELL 深色 `#14202F → #EEF5FD`，浅色 `#2E3B55 → #E3F0FD`；强调色 深 `#8FBAEE` / 浅 `#4A7EC0`
+     - MATCHA（抹茶奶绿，后加）：深色 `#16211B → #EFF7EC`，浅色 `#33453A → #EDF6E8`；强调色 深 `#9CC9A2` / 浅 `#4F8160`。除配色外还有专属造型：`SideBarCorner` 26dp（其余 20）、`SliderCorner` 17dp（其余 13）、顶部栏玻璃更透（浅 `0xD9DCEAD6` / 深 alpha `0xD9`）。zh 词条 `Matcha` → `抹茶奶绿`。
    - `tinted()` 把界面蓝替换为主题强调色（插件 accent 优先）；`Surround`、`LightPanel` 等改走 `themed()`。
    - 24 个 UI 文件 233 处 `if (Pc.light) Color(浅) else Color(深)` 批量改为 `Pc.pick(深, 浅)`（剩余约 19 处 `Color.Black/White` 明暗翻转未改，可接受）。
    - `CanvasViewModel`：`theme` 状态 + `changeTheme()`，存 SharedPreferences `"interface"` 键 `theme`（`blossom`/`bluebell`）。

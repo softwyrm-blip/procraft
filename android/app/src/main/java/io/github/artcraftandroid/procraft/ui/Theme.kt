@@ -8,10 +8,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.artcraftandroid.procraft.core.InterfacePart
 
-/** The interface's colour theme: Soft Blossom (rose) or Bluebell (blue), switched in Prefs › Theme. */
+/** The interface's colour theme: Soft Blossom (rose), Bluebell (blue) or Matcha (green), switched in Prefs › Theme. */
 enum class PcTheme(val key: String) {
     BLOSSOM("blossom"),
-    BLUEBELL("bluebell");
+    BLUEBELL("bluebell"),
+    MATCHA("matcha");
 
     companion object {
         fun of(key: String?): PcTheme = entries.firstOrNull { it.key == key } ?: BLOSSOM
@@ -26,11 +27,12 @@ object Pc {
     /** The colour theme, as picked in Prefs › Theme (Soft Blossom until one is picked). */
     var theme by mutableStateOf(PcTheme.BLOSSOM)
 
-    /** The accent of the theme showing: rose for Soft Blossom, sea-salt blue for Bluebell. */
+    /** The accent of the theme showing: rose for Soft Blossom, sea-salt blue for Bluebell, sage green for Matcha. */
     private val ThemeAccent: Color
         get() = when (theme) {
             PcTheme.BLOSSOM -> if (light) Color(0xFFC9647C) else Color(0xFFE58A9B)
             PcTheme.BLUEBELL -> if (light) Color(0xFF4A7EC0) else Color(0xFF8FBAEE)
+            PcTheme.MATCHA -> if (light) Color(0xFF4F8160) else Color(0xFF9CC9A2)
         }
 
     /** A channel of [colour] (0xRRGGBB) at [shift]. */
@@ -58,7 +60,7 @@ object Pc {
     private fun themed(value: Long): Color = themed(value, light)
 
     private fun themed(value: Long, asLight: Boolean): Color {
-        val flags = (if (theme == PcTheme.BLOSSOM) 0L else 1L) or (if (asLight) 2L else 0L) or (if (light) 4L else 0L)
+        val flags = theme.ordinal.toLong() or (if (asLight) 8L else 0L) or (if (light) 16L else 0L)
         val key = (flags shl 32) or (value and 0xFFFFFFFFL)
         return themedCache[key] ?: themedNow(value, asLight).also { themedCache[key] = it }
     }
@@ -87,6 +89,8 @@ object Pc {
                 if (asLight) mixed(0x4A3340, 0xF9EBEF, t) else mixed(0x1F1526, 0xF8ECF2, t)
             PcTheme.BLUEBELL ->
                 if (asLight) mixed(0x2E3B55, 0xE3F0FD, t) else mixed(0x14202F, 0xEEF5FD, t)
+            PcTheme.MATCHA ->
+                if (asLight) mixed(0x33453A, 0xEDF6E8, t) else mixed(0x16211B, 0xEFF7EC, t)
         }
         return Color((a.toLong() shl 24) or mapped.toLong())
     }
@@ -170,7 +174,9 @@ object Pc {
     val Bar: Color get() = if (light) when (theme) {
         PcTheme.BLOSSOM -> Color(0xE6F4E3E8)
         PcTheme.BLUEBELL -> Color(0xE6D7E6F6)
-    } else themed(0xE61C1C1C, asLight = false)
+        // Matcha: a lighter, more see-through tea glass
+        PcTheme.MATCHA -> Color(0xD9DCEAD6)
+    } else themed(if (theme == PcTheme.MATCHA) 0xD91C1C1C else 0xE61C1C1C, asLight = false)
     val BarText: Color get() = pick(0xFFAAAAAA, 0xFF3B3B3B)
     val BarGlyph: Color get() = pick(0xFFC7C7C7, 0xFF373737)
     val BarGlyphSelected: Color get() = tinted(Color(0xFF0076FD))
@@ -294,11 +300,13 @@ object Pc {
     val SideBar: Color get() = if (light) when (theme) {
         PcTheme.BLOSSOM -> Color(0xF0F4E2E8)
         PcTheme.BLUEBELL -> Color(0xF0D9E7F7)
+        PcTheme.MATCHA -> Color(0xF0E4F1E2)
     } else themed(0xE7171717, asLight = false)
     val SliderTrack: Color get() {
         val base = if (light) when (theme) {
             PcTheme.BLOSSOM -> Color(0xF2E7C5D0)
             PcTheme.BLUEBELL -> Color(0xF2BCD4EF)
+            PcTheme.MATCHA -> Color(0xF2C3DABE)
         } else themed(0xC93E3E3E, asLight = false)
         return sliderLook.trackOpacity?.let { base.copy(alpha = it) } ?: base
     }
@@ -314,6 +322,7 @@ object Pc {
     val SliderEdge: Color get() = if (light) when (theme) {
         PcTheme.BLOSSOM -> Color(0x334A3340)
         PcTheme.BLUEBELL -> Color(0x332E3B55)
+        PcTheme.MATCHA -> Color(0x3333453A)
     } else themed(0x28000000, asLight = false)
     val SliderEdgeWidth = 0.5.dp
     val SliderThumb: Color get() = if (light) Color(0xFFFFFFFF) else themed(0xFFA6A6A6, asLight = false)
@@ -329,10 +338,11 @@ object Pc {
     val SideGlyphDisabled: Color get() = pick(0x1AFFFFFF, 0x22000000)
     val SideBarWidth = 51.dp
     val SideBarHeight = 519.dp
-    val SideBarCorner = 20.dp
+    // Matcha rounds the side bar and its tracks further than the other themes do
+    val SideBarCorner: Dp get() = if (theme == PcTheme.MATCHA) 26.dp else 20.dp
     val SliderWidth = 40.dp
     val SliderHeight = 170.dp
-    val SliderCorner = 13.dp
+    val SliderCorner: Dp get() = if (theme == PcTheme.MATCHA) 17.dp else 13.dp
     val ThumbWidth = 32.dp
     val ThumbHeight = 18.dp
     val ThumbInset = 4.dp

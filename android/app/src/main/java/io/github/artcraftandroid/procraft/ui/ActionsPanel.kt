@@ -112,6 +112,7 @@ private class Act(
 private fun themeName(theme: PcTheme): String = when (theme) {
     PcTheme.BLOSSOM -> tr("Soft Blossom")
     PcTheme.BLUEBELL -> tr("Bluebell")
+    PcTheme.MATCHA -> tr("Matcha")
 }
 
 /** A switch row; [fixed] is a setting shown as it is, its name not dimmed. */

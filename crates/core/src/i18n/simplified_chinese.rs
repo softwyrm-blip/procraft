@@ -859,6 +859,7 @@ pub(super) const MESSAGES: &super::Messages = &[
     ("March", "3 月"),
     ("Mask", "蒙版"),
     ("Mask hardness", "蒙版硬度"),
+    ("Matcha", "抹茶奶绿"),
     ("Materials", "材质"),
     ("Matte", "哑光"),
     ("Max", "最大"),
