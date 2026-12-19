@@ -49,10 +49,10 @@ import io.github.artcraftandroid.procraft.core.PluginControl
 import io.github.artcraftandroid.procraft.core.PluginTexture
 
 private val TexturesVeil = Color(0x80000000)
-private val TexturesSheet get() = if (Pc.light) Color(0xFFF2F2F7) else Color(0xFF1C1C1E)
-private val TexturesTitle get() = if (Pc.light) Color(0xFF3A3A3A) else Color(0xFFC1C1C1)
+private val TexturesSheet get() = Pc.pick(0xFF1C1C1E, 0xFFF2F2F7)
+private val TexturesTitle get() = Pc.pick(0xFFC1C1C1, 0xFF3A3A3A)
 private val TexturesDim = Color(0xFF868686)
-private val TexturesEdge get() = if (Pc.light) Color(0xFFC8C8C8) else Color(0xFF5A5A5A)
+private val TexturesEdge get() = Pc.pick(0xFF5A5A5A, 0xFFC8C8C8)
 
 /** The texture [control] has chosen, in words: a grain's name, the name of a picture of the plugin's, or None. */
 internal fun textureName(vm: CanvasViewModel, control: PluginTexture): String {

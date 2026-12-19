@@ -55,23 +55,23 @@ import io.github.artcraftandroid.procraft.canvas.title
 import io.github.artcraftandroid.procraft.core.GesturePurpose
 import io.github.artcraftandroid.procraft.canvas.GestureSettings
 
-private val ScreenFill get() = if (Pc.light) Color(0xFFF3F3F3) else Color(0xFF1F1F1F)
-private val RailFill get() = if (Pc.light) Color(0xFFEBEBEB) else Color(0xFF272727)
-private val CardFill get() = if (Pc.light) Color(0xFFFFFFFF) else Color(0xFF252525)
-private val Ink get() = if (Pc.light) Color(0xFF414141) else Color(0xFFC1C1C1)
-private val Detail get() = if (Pc.light) Color(0xFF6A6A6A) else Color(0xFF9A9A9A)
-private val RailIdle get() = if (Pc.light) Color(0xFF3F3F3F) else Color(0xFFAAAAAA)
-private val Track get() = if (Pc.light) Color(0xFFE5E5E5) else Color(0xFF414141)
+private val ScreenFill get() = Pc.pick(0xFF1F1F1F, 0xFFF3F3F3)
+private val RailFill get() = Pc.pick(0xFF272727, 0xFFEBEBEB)
+private val CardFill get() = Pc.pick(0xFF252525, 0xFFFFFFFF)
+private val Ink get() = Pc.pick(0xFFC1C1C1, 0xFF414141)
+private val Detail get() = Pc.pick(0xFF9A9A9A, 0xFF6A6A6A)
+private val RailIdle get() = Pc.pick(0xFFAAAAAA, 0xFF3F3F3F)
+private val Track get() = Pc.pick(0xFF414141, 0xFFE5E5E5)
 // a delay whose way of touching is off: a dark line and a dim knob, no blue
-private val TrackOff get() = if (Pc.light) Color(0xFFE9E9EB) else Color(0xFF1D1D1D)
-private val KnobOff get() = if (Pc.light) Color(0xFFD0D0D0) else Color(0xFF333333)
+private val TrackOff get() = Pc.pick(0xFF1D1D1D, 0xFFE9E9EB)
+private val KnobOff get() = Pc.pick(0xFF333333, 0xFFD0D0D0)
 private val DoneBlue get() = Pc.tinted(Color(0xFF0190FF))
 
 /** Where a wide screen's page starts and ends, beside the card of what gestures can do. */
 private val WideContentStart = 358.dp
 private val WideContentEnd = 28.dp
-private val CardEdge get() = if (Pc.light) Color(0xFFDADADA) else Color(0xFF373737)
-private val PageInk get() = if (Pc.light) Color(0xFF3E3E3E) else Color(0xFF797979)
+private val CardEdge get() = Pc.pick(0xFF373737, 0xFFDADADA)
+private val PageInk get() = Pc.pick(0xFF797979, 0xFF3E3E3E)
 
 /**
  * A thin bar at a scrolling list's right edge, as far down as the list is scrolled: shown for a
@@ -109,7 +109,7 @@ private fun Modifier.scrollHint(state: androidx.compose.foundation.ScrollState):
     }
 }
 
-private val ScrollHintInk get() = if (Pc.light) Color(0x66000000) else Color(0x80FFFFFF)
+private val ScrollHintInk get() = Pc.pick(0x80FFFFFF, 0x66000000)
 
 /** What gestures can do, by icon and name on a card headed "Gesture controls" (a wide screen's). */
 @Composable

@@ -744,6 +744,16 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
         interfacePrefs.edit().putBoolean(LIGHT_INTERFACE, on).apply()
     }
 
+    /** The interface's colour theme (Soft Blossom or Bluebell), kept with the interface settings. */
+    var theme by mutableStateOf(io.github.artcraftandroid.procraft.ui.PcTheme.of(interfacePrefs.getString(THEME, null)).also { io.github.artcraftandroid.procraft.ui.Pc.theme = it })
+        private set
+
+    fun changeTheme(theme: io.github.artcraftandroid.procraft.ui.PcTheme) {
+        this.theme = theme
+        io.github.artcraftandroid.procraft.ui.Pc.theme = theme
+        interfacePrefs.edit().putString(THEME, theme.key).apply()
+    }
+
     /** The plugins, their values kept with the interface settings, and what their page draws: the one store both interfaces use ([PluginStore]), so a switch to Pocket and back keeps them. */
     val plugins = PluginStore.plugins(app).also {
         // what app.interface answers plugins while this interface shows
@@ -11684,6 +11694,7 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
         const val PAD_3D = "pad_3d_preview"
         const val RAPID_UNDO_DELAY = "rapid_undo_delay"
         const val LIGHT_INTERFACE = "light_interface"
+        const val THEME = "theme"
         const val BRUSH_CURSOR = "brush_cursor"
         const val CURSOR_SHOWS = "cursor_shows"
         const val PEN_HOVERED = "pen_hovered"

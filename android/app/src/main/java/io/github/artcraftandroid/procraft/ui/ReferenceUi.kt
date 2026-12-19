@@ -56,16 +56,16 @@ import io.github.artcraftandroid.procraft.canvas.CanvasViewModel
 import kotlin.math.roundToInt
 
 // the dark bars are glass, like the panels: what the picture has under them shows through, blurred
-private val BarFill get() = if (Pc.light) Color(0xFFEDEDED) else Color(0xDE1E1E1E)
-private val PictureFill get() = if (Pc.light) Color(0xFFF0F0F0) else Color(0xFF333333)
-private val GrabLine get() = if (Pc.light) Color(0xFF909090) else Color(0x80BFBFBF)
-private val TitleInk get() = if (Pc.light) Color(0xFF3A3A3A) else Color(0xFFC5C5C5)
-private val CloseFill get() = if (Pc.light) Color(0xFFFAFAFA) else Color(0x94181818)
-private val CloseEdge get() = if (Pc.light) Color(0xFFE0E0E0) else Color(0x80515151)
-private val CloseInk get() = if (Pc.light) Color(0xFF595959) else Color(0xFFA5A5A5)
-private val SegmentTrack get() = if (Pc.light) Color(0xFFD7D7D7) else Color(0x17FFFFFF)
-private val ImportFill get() = if (Pc.light) Color(0xFFD7D7D7) else Color(0xFF4D4D4D)
-private val Muted get() = if (Pc.light) Color(0xFF3B3B3B) else Color(0xFFAAAAAA)
+private val BarFill get() = Pc.pick(0xDE1E1E1E, 0xFFEDEDED)
+private val PictureFill get() = Pc.pick(0xFF333333, 0xFFF0F0F0)
+private val GrabLine get() = Pc.pick(0x80BFBFBF, 0xFF909090)
+private val TitleInk get() = Pc.pick(0xFFC5C5C5, 0xFF3A3A3A)
+private val CloseFill get() = Pc.pick(0x94181818, 0xFFFAFAFA)
+private val CloseEdge get() = Pc.pick(0x80515151, 0xFFE0E0E0)
+private val CloseInk get() = Pc.pick(0xFFA5A5A5, 0xFF595959)
+private val SegmentTrack get() = Pc.pick(0x17FFFFFF, 0xFFD7D7D7)
+private val ImportFill get() = Pc.pick(0xFF4D4D4D, 0xFFD7D7D7)
+private val Muted get() = Pc.pick(0xFFAAAAAA, 0xFF3B3B3B)
 private val TopBarHeight = 64.dp
 private val BottomBarHeight = 45.dp
 private val ReferenceCorner = 24.dp

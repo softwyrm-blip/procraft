@@ -32,11 +32,11 @@ import androidx.compose.ui.window.PopupProperties
 import io.github.artcraftandroid.procraft.core.PluginLayerFilter
 
 private val FiltersVeil = Color(0x80000000)
-private val FiltersSheet get() = if (Pc.light) Color(0xFFF2F2F7) else Color(0xFF1C1C1E)
-private val FiltersTitle get() = if (Pc.light) Color(0xFF3A3A3A) else Color(0xFFC1C1C1)
+private val FiltersSheet get() = Pc.pick(0xFF1C1C1E, 0xFFF2F2F7)
+private val FiltersTitle get() = Pc.pick(0xFFC1C1C1, 0xFF3A3A3A)
 private val FiltersDim = Color(0xFF868686)
 private val FiltersInk get() = if (Pc.light) Color.Black else Color.White
-private val FiltersRule get() = if (Pc.light) Color(0xFFD1D1D6) else Color(0xFF3A3A3C)
+private val FiltersRule get() = Pc.pick(0xFF3A3A3C, 0xFFD1D1D6)
 
 /** [filters] under their headings, each heading once, where its first filter comes. */
 internal fun groupedFilters(filters: List<PluginLayerFilter>): List<Pair<String, List<PluginLayerFilter>>> {

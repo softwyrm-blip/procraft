@@ -565,8 +565,8 @@ private val SliderPanelSide = 190.dp
 private val SliderPanelGap = 8.dp
 private val SliderPanelRise = 10.dp
 // dark glass over the canvas (what is behind it blurred), or light
-private val SliderPanelFill get() = if (Pc.light) Color(0xFFE7E7E7) else Color(0xC93E3E3E)
-private val SliderPanelInk get() = if (Pc.light) Color(0xFF393939) else Color(0xFFF0F0F0)
+private val SliderPanelFill get() = Pc.pick(0xC93E3E3E, 0xFFE7E7E7)
+private val SliderPanelInk get() = Pc.pick(0xFFF0F0F0, 0xFF393939)
 // the dot is drawn in the interface's ink, not the brush's colour
 private val SliderPanelDot get() = if (Pc.light) Color.Black else Color.White
 

@@ -76,10 +76,10 @@ private val BarHeight = 96.dp
 private val HeldFrame = Color(0xFFA3A3A3)
 private val BarGap = 25.dp
 private val FrameHeight = 40.dp
-private val BarFill get() = if (Pc.light) Color(0xFFE4E4E4) else Color(0xFF2A2A2A)
-private val TrackFill get() = if (Pc.light) Color(0xFFD0D0D0) else Color(0xFF474747)
-private val TrackEdge get() = if (Pc.light) Color(0xFFBDBDBD) else Color(0xFF5C5C5C)
-private val BarInk get() = if (Pc.light) Color(0xFF393939) else Color(0xFFC5C5C5)
+private val BarFill get() = Pc.pick(0xFF2A2A2A, 0xFFE4E4E4)
+private val TrackFill get() = Pc.pick(0xFF474747, 0xFFD0D0D0)
+private val TrackEdge get() = Pc.pick(0xFF5C5C5C, 0xFFBDBDBD)
+private val BarInk get() = Pc.pick(0xFFC5C5C5, 0xFF393939)
 private const val MAX_ONION = 12
 
 /** Play's and Add Frame's inset from the bar's ends. */

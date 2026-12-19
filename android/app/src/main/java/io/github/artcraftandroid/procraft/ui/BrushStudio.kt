@@ -83,42 +83,42 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.platform.LocalDensity
 
-private val StudioTabs get() = if (Pc.light) Color(0xFFEBEBEB) else Color(0xFF272727)
-private val StudioBack get() = if (Pc.light) Color(0xFFF3F3F3) else Color(0xFF1F1F1F)
-private val StudioLine get() = if (Pc.light) Color(0xFFCFCFCF) else Color(0xFF303030)
-private val StudioHeader get() = if (Pc.light) Color(0xFF818181) else Color(0xFF9C9C9C)
-private val StudioLabel get() = if (Pc.light) Color(0xFF343434) else Color(0xFFEDEDED)
-private val StudioDim get() = if (Pc.light) Color(0xFF9A9A9A) else Color(0xFF8E8E8E)
+private val StudioTabs get() = Pc.pick(0xFF272727, 0xFFEBEBEB)
+private val StudioBack get() = Pc.pick(0xFF1F1F1F, 0xFFF3F3F3)
+private val StudioLine get() = Pc.pick(0xFF303030, 0xFFCFCFCF)
+private val StudioHeader get() = Pc.pick(0xFF9C9C9C, 0xFF818181)
+private val StudioLabel get() = Pc.pick(0xFFEDEDED, 0xFF343434)
+private val StudioDim get() = Pc.pick(0xFF8E8E8E, 0xFF9A9A9A)
 // a control that can't be used now
-private val StudioOff get() = if (Pc.light) Color(0xFFD5D5D5) else Color(0xFF505050)
+private val StudioOff get() = Pc.pick(0xFF505050, 0xFFD5D5D5)
 /** Landscape: the pages' card's edge and title, the pages' names, and the settings column's width. */
-private val StudioCardEdge get() = if (Pc.light) Color(0xFFDADADA) else Color(0xFF373737)
-private val StudioCardTitle get() = if (Pc.light) Color(0xFF4A4A4A) else Color(0xFFC1C1C1)
-private val StudioPageInk get() = if (Pc.light) Color(0xFF3E3E3E) else Color(0xFF797979)
+private val StudioCardEdge get() = Pc.pick(0xFF373737, 0xFFDADADA)
+private val StudioCardTitle get() = Pc.pick(0xFFC1C1C1, 0xFF4A4A4A)
+private val StudioPageInk get() = Pc.pick(0xFF797979, 0xFF3E3E3E)
 private val SettingsWidth = 323.dp
 /** A switch that can't be changed here: the usual one, faded. */
 private val StudioSwitchFixed = Color(0xFF515153)
 private val StudioSwitchFixedKnob = Color(0xFF9B9B9B)
 /** A slider that can't be changed here: its value and knob faded into the panel. */
-private val StudioPillOff get() = if (Pc.light) Color(0xFFEDEDED) else Color(0xFF222222)
-private val StudioValueOff get() = if (Pc.light) Color(0xFFA0A0A0) else Color(0xFF646464)
-private val StudioKnobOff get() = if (Pc.light) Color(0xFFD0D0D0) else Color(0xFF353535)
-private val StudioList get() = if (Pc.light) Color(0xFFFFFFFF) else Color(0xFF242424)
-private val StudioListLine get() = if (Pc.light) Color(0xFFE5E5E5) else Color(0xFF202020)
-private val StudioSegments get() = if (Pc.light) Color(0xFFDCDCDC) else Color(0xFF3C3C3C)
-private val StudioMaterial get() = if (Pc.light) Color(0xFFECECEC) else Color(0xFF232323)
-private val StudioMaterialInk get() = if (Pc.light) Color(0xFF4A4A4A) else Color(0xFFB1B1B1)
-private val StudioPill get() = if (Pc.light) Color(0xFFE5E5E5) else Color(0xFF292929)
-private val StudioTrack get() = if (Pc.light) Color(0xFFE5E5E5) else Color(0xFF333333)
-private val StudioTabIcon get() = if (Pc.light) Color(0xFF3D3D3D) else Color(0xFFAAAAAA)
-private val StudioButton get() = if (Pc.light) Color(0xFFFBFBFB) else Color(0xFF1C1C1C)
-private val StudioButtonEdge get() = if (Pc.light) Color(0xFFE0E0E0) else Color(0xFF383838)
+private val StudioPillOff get() = Pc.pick(0xFF222222, 0xFFEDEDED)
+private val StudioValueOff get() = Pc.pick(0xFF646464, 0xFFA0A0A0)
+private val StudioKnobOff get() = Pc.pick(0xFF353535, 0xFFD0D0D0)
+private val StudioList get() = Pc.pick(0xFF242424, 0xFFFFFFFF)
+private val StudioListLine get() = Pc.pick(0xFF202020, 0xFFE5E5E5)
+private val StudioSegments get() = Pc.pick(0xFF3C3C3C, 0xFFDCDCDC)
+private val StudioMaterial get() = Pc.pick(0xFF232323, 0xFFECECEC)
+private val StudioMaterialInk get() = Pc.pick(0xFFB1B1B1, 0xFF4A4A4A)
+private val StudioPill get() = Pc.pick(0xFF292929, 0xFFE5E5E5)
+private val StudioTrack get() = Pc.pick(0xFF333333, 0xFFE5E5E5)
+private val StudioTabIcon get() = Pc.pick(0xFFAAAAAA, 0xFF3D3D3D)
+private val StudioButton get() = Pc.pick(0xFF1C1C1C, 0xFFFBFBFB)
+private val StudioButtonEdge get() = Pc.pick(0xFF383838, 0xFFE0E0E0)
 // the pad's buttons' text and icon: grey, not the labels' white
-private val StudioButtonInk get() = if (Pc.light) Color(0xFF585858) else Color(0xFFAAAAAA)
-private val StudioCard get() = if (Pc.light) Color(0xFFE5E5E5) else Color(0xFF313131)
-private val PreviewCardFill get() = if (Pc.light) Color(0xFFE8E8E8) else Color(0xFF2A2A2A)
-private val PreviewCardEdge get() = if (Pc.light) Color(0xFFD0D0D0) else Color(0xFF4A4A4A)
-private val PreviewCardName get() = if (Pc.light) Color(0xFF3A3A3A) else Color(0xFFC5C5C5)
+private val StudioButtonInk get() = Pc.pick(0xFFAAAAAA, 0xFF585858)
+private val StudioCard get() = Pc.pick(0xFF313131, 0xFFE5E5E5)
+private val PreviewCardFill get() = Pc.pick(0xFF2A2A2A, 0xFFE8E8E8)
+private val PreviewCardEdge get() = Pc.pick(0xFF4A4A4A, 0xFFD0D0D0)
+private val PreviewCardName get() = Pc.pick(0xFFC5C5C5, 0xFF3A3A3A)
 private val StudioDone get() = Pc.tinted(Color(0xFF0190FF))
 
 /** Where the settings start below the drawing pad (points from the top). */
@@ -659,7 +659,7 @@ private fun shownValue(v: Float, shown: Shown, most: Float = 16f): String {
     }
 }
 
-private val PadBehind get() = if (Pc.light) Color(0xFFF3F3F3) else Color(0xFF1F1F1F)
+private val PadBehind get() = Pc.pick(0xFF1F1F1F, 0xFFF3F3F3)
 
 /**
  * The brush studio: tabs down the left, the drawing pad above, the tab's settings below. It slides up
@@ -1114,11 +1114,11 @@ private fun SourceBox(vm: CanvasViewModel, c: StudioControl.Source) {
     }
 }
 
-private val AboutCard get() = if (Pc.light) Color(0xFFEBEBEB) else Color(0xFF252525)
-private val AboutFace get() = if (Pc.light) Color(0xFFD8D8D8) else Color(0xFF3A3A3A)
-private val AboutName get() = if (Pc.light) Color(0xFF2A2A2A) else Color(0xFFE0E0E0)
-private val AboutRowInk get() = if (Pc.light) Color(0xFF4A4A4A) else Color(0xFFBBBBBB)
-private val AboutSignature get() = if (Pc.light) Color(0xFFA8A8A8) else Color(0xFF595959)
+private val AboutCard get() = Pc.pick(0xFF252525, 0xFFEBEBEB)
+private val AboutFace get() = Pc.pick(0xFF3A3A3A, 0xFFD8D8D8)
+private val AboutName get() = Pc.pick(0xFFE0E0E0, 0xFF2A2A2A)
+private val AboutRowInk get() = Pc.pick(0xFFBBBBBB, 0xFF4A4A4A)
+private val AboutSignature get() = Pc.pick(0xFF595959, 0xFFA8A8A8)
 
 private val PadMenuFill = Color(0xFFC1C1C1)
 private val PadMenuGroup = Color(0xFFD3D3D3)
@@ -1645,12 +1645,12 @@ private fun TaperBar(start: Float, end: Float, onStart: (Float) -> Unit, onEnd: 
 
 /** How far in from the row's ends the taper handles stop: where the sliders' knobs do. */
 private val TAPER_TRAVEL = 15.dp
-private val TaperBox get() = if (Pc.light) Color(0xFFEBEBEB) else Color(0xFF212121)
+private val TaperBox get() = Pc.pick(0xFF212121, 0xFFEBEBEB)
 /** The studio's pressure curve: a darker box with a light edge, a grey curve, small handles. */
-private val StudioCurveFill get() = if (Pc.light) Color(0xFFFFFFFF) else Color(0xFF1B1B1B)
-private val StudioCurveEdge get() = if (Pc.light) Color(0xFFD8D8D8) else Color(0xFF353535)
-private val StudioCurveLine get() = if (Pc.light) Color(0xFF3A3A3A) else Color(0xFFD5D5D5)
-private val TaperBarFill get() = if (Pc.light) Color(0xFFDCDCDC) else Color(0xFF363636)
+private val StudioCurveFill get() = Pc.pick(0xFF1B1B1B, 0xFFFFFFFF)
+private val StudioCurveEdge get() = Pc.pick(0xFF353535, 0xFFD8D8D8)
+private val StudioCurveLine get() = Pc.pick(0xFFD5D5D5, 0xFF3A3A3A)
+private val TaperBarFill get() = Pc.pick(0xFF363636, 0xFFDCDCDC)
 
 /**
  * How the tilt angle's graph is coloured: its box, the quarter disc, the arc, the line, the angle's
@@ -1781,11 +1781,11 @@ internal fun RoundnessGraph(roundness: Float, angle: Float, onRoundness: (Float)
 }
 
 private val RoundnessGreen = Color(0xFF42E347)
-private val RoundnessCross get() = if (Pc.light) Color(0xFFC0C0C0) else Color(0xFF4C4C4C)
-private val RoundnessFill get() = if (Pc.light) Color(0xD6F0F0F0) else Color(0xD6232323)
-private val RoundnessEdge get() = if (Pc.light) Color(0xFFC8C8C8) else Color(0xFF565656)
-private val TiltBox get() = if (Pc.light) Color(0xFFFFFFFF) else Color(0xFF1B1B1B)
-private val TiltLabel get() = if (Pc.light) Color(0xFF808080) else Color(0xFF8E8E8E)
+private val RoundnessCross get() = Pc.pick(0xFF4C4C4C, 0xFFC0C0C0)
+private val RoundnessFill get() = Pc.pick(0xD6232323, 0xD6F0F0F0)
+private val RoundnessEdge get() = Pc.pick(0xFF565656, 0xFFC8C8C8)
+private val TiltBox get() = Pc.pick(0xFF1B1B1B, 0xFFFFFFFF)
+private val TiltLabel get() = Pc.pick(0xFF8E8E8E, 0xFF808080)
 
 @Composable
 internal fun PressureCurve(

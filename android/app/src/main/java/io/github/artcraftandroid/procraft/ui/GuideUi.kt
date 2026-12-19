@@ -52,14 +52,14 @@ import io.github.artcraftandroid.procraft.core.GuideUnit
 import io.github.artcraftandroid.procraft.core.SymmetryType
 import kotlin.math.roundToInt
 
-private val GuideTop get() = if (Pc.light) Color(0xFFE1E1E3) else Color(0xFF1F1F1F)
-private val GuideButton get() = if (Pc.light) Color(0xFFF5F8F9) else Color(0xFF1C1C1C)
-private val GuideButtonEdge get() = if (Pc.light) Color(0xFFDCDEDF) else Color(0xFF383838)
-private val GuideTitle get() = if (Pc.light) Color(0xFF3A3A3A) else Color(0xFFD8D8D8)
+private val GuideTop get() = Pc.pick(0xFF1F1F1F, 0xFFE1E1E3)
+private val GuideButton get() = Pc.pick(0xFF1C1C1C, 0xFFF5F8F9)
+private val GuideButtonEdge get() = Pc.pick(0xFF383838, 0xFFDCDEDF)
+private val GuideTitle get() = Pc.pick(0xFFD8D8D8, 0xFF3A3A3A)
 private val GuideDone get() = Pc.tinted(Color(0xFF0190FF))
-private val GuideNote get() = if (Pc.light) Color(0xFFB5B5B5) else Color(0xFF4A4A4A)
+private val GuideNote get() = Pc.pick(0xFF4A4A4A, 0xFFB5B5B5)
 /** The toolbar's words: light, or dark grey with the light interface. */
-private val GuideLabel get() = if (Pc.light) Color(0xFF414141) else Color(0xFFD0D0D0)
+private val GuideLabel get() = Pc.pick(0xFFD0D0D0, 0xFF414141)
 private val GuideNodeCentre get() = Pc.tinted(Color(0xFF0A84FF))
 private val GuideNodeTurn = Color(0xFF30D158)
 
@@ -69,12 +69,12 @@ private val GuideNodeTurn = Color(0xFF30D158)
  * the digits #525252; over the white canvas #2E2E30, #38383A, #59595B). Light, as Custom Canvas's,
  * and opaque.
  */
-private val SheetFill get() = if (Pc.light) Color(0xFFD1D3D8) else Color(0xE91A1A1A)
-private val SheetKey get() = if (Pc.light) Color(0xFFABB2BB) else Color(0x514E4E4E)
-private val SheetDigit get() = if (Pc.light) Color(0xFFFFFFFF) else Color(0x9A757575)
-private val SheetUnit get() = if (Pc.light) Color(0xFF818C96) else Color(0xFFA0A0A1)
+private val SheetFill get() = Pc.pick(0xE91A1A1A, 0xFFD1D3D8)
+private val SheetKey get() = Pc.pick(0x514E4E4E, 0xFFABB2BB)
+private val SheetDigit get() = Pc.pick(0x9A757575, 0xFFFFFFFF)
+private val SheetUnit get() = Pc.pick(0xFFA0A0A1, 0xFF818C96)
 private val SheetUnitInk get() = if (Pc.light) Color.White else Color(0xFF141414)
-private val SheetInk get() = if (Pc.light) Color(0xFF3E3E3E) else Color(0xFFAAAAAA)
+private val SheetInk get() = Pc.pick(0xFFAAAAAA, 0xFF3E3E3E)
 
 /** The keypad's keys, 79.5 tall, 9 apart; 30 between the units, the digits and the right-hand keys. */
 private val KeyHeight = 79.5.dp

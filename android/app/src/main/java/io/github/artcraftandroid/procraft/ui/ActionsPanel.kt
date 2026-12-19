@@ -104,8 +104,15 @@ private class Act(
     val onPrivate: (() -> Unit)? = null,
     val opensScaling: Boolean = false,
     val opensInterface: Boolean = false,
+    val opensTheme: Boolean = false,
     val onClick: (() -> Unit)? = null,
 ) : ActionRow
+
+/** The theme's name as its row and menu show it. */
+private fun themeName(theme: PcTheme): String = when (theme) {
+    PcTheme.BLOSSOM -> tr("Soft Blossom")
+    PcTheme.BLUEBELL -> tr("Bluebell")
+}
 
 /** A switch row; [fixed] is a setting shown as it is, its name not dimmed. */
 private class Toggle(val label: String, val checked: Boolean, val fixed: Boolean = false, val onChange: ((Boolean) -> Unit)? = null) : ActionRow
@@ -124,12 +131,12 @@ internal enum class ActionsPage { TABS, PRESSURE, CURSOR, PEN_BUTTONS, PLUGIN_BR
 /** Where Back goes from [page]: a plugin's page to the store, the rest to the tabs (the store's to its Plugins tab). */
 internal fun backFrom(page: ActionsPage): ActionsPage = if (page == ActionsPage.PLUGIN_PAGE) ActionsPage.PLUGIN_BROWSE else ActionsPage.TABS
 
-private val CurveFill get() = if (Pc.light) Color(0xFFE7E7E9) else Color(0xFF262626)
+private val CurveFill get() = Pc.pick(0xFF262626, 0xFFE7E7E9)
 
 /** Advanced cursor's section headings: bold, as large as the rows, lighter than the tabs' names. */
 private val CursorHeading get() = if (Pc.light) Pc.TabIdle else Color(0xFFB5B5B5)
-private val CurveEdge get() = if (Pc.light) Color(0xFF999999) else Color(0xFF666666)
-private val CurveGrid get() = if (Pc.light) Color(0xFFCACACA) else Color(0xFF353535)
+private val CurveEdge get() = Pc.pick(0xFF666666, 0xFF999999)
+private val CurveGrid get() = Pc.pick(0xFF353535, 0xFFCACACA)
 private val CurveLine get() = if (Pc.light) Color.Black else Color.White
 
 /** A fraction shown as the panel's sliders show it: "None" at nothing, else a percentage. */
@@ -242,6 +249,8 @@ fun ActionsPanel(vm: CanvasViewModel, arrowX: Dp, modifier: Modifier = Modifier)
     var scalingMenu by remember { mutableStateOf(false) }
     // Interface's menu (Pocket / Full) is open
     var interfaceMenu by remember { mutableStateOf(false) }
+    // Theme's menu (Soft Blossom / Bluebell) is open
+    var themeMenu by remember { mutableStateOf(false) }
     // a PDF waiting on its quality
     var pdfAsking by remember { mutableStateOf<CanvasViewModel.Export?>(null) }
     // made outside the panel, which may be closed meanwhile; cancelled or failed (that is told),
@@ -380,6 +389,8 @@ fun ActionsPanel(vm: CanvasViewModel, arrowX: Dp, modifier: Modifier = Modifier)
             listOf(Act(tr("Export time-lapse video"), onClick = { exportingVideo = true }.takeIf { vm.timeLapseRecorded })),
         )
         4 -> listOfNotNull(
+            // the theme first, a group of its own: its menu opens at the row
+            listOf(Act(tr("Theme"), value = themeName(vm.theme), opensTheme = true) { themeMenu = true }),
             listOf(
                 Toggle(tr("Light interface"), vm.lightInterface) { vm.changeLightInterface(it) },
                 Toggle(tr("Right-hand interface"), vm.rightHanded) { vm.changeRightHanded(it) },
@@ -540,6 +551,18 @@ fun ActionsPanel(vm: CanvasViewModel, arrowX: Dp, modifier: Modifier = Modifier)
                                         scalingMenu = false
                                     },
                                     onDismiss = { scalingMenu = false },
+                                )
+                            }
+                            // Theme's menu at its row, the first of its group
+                            if (rows.any { it is Act && it.opensTheme }) MenuPresence(themeMenu, androidx.compose.ui.graphics.TransformOrigin(0f, 0f)) { look ->
+                                ChoiceMenu(
+                                    look,
+                                    PcTheme.entries.map { themeName(it) }, vm.theme.ordinal, offsetY = (-8).dp,
+                                    onPick = {
+                                        themeMenu = false
+                                        vm.changeTheme(PcTheme.entries[it])
+                                    },
+                                    onDismiss = { themeMenu = false },
                                 )
                             }
                             // Interface's menu at its row, the first of its group

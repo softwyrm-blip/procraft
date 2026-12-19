@@ -52,7 +52,7 @@ import io.github.artcraftandroid.procraft.tr
 
 private val SearchFill = Color(0x1F767680)
 private val SearchHint = Color(0x4DEBEBF5)
-private val CodeFill get() = if (Pc.light) Color(0x14000000) else Color(0x14FFFFFF)
+private val CodeFill get() = Pc.pick(0x14FFFFFF, 0x14000000)
 private val RemoveRed = Color(0xFFFF453A)
 
 /** A section's heading on the Plugins page (Core plugins, Community plugins): bold, small, over its cards. */

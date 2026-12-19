@@ -65,15 +65,15 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 // light over the dark surround; dark with the light interface
-private val FrameLine get() = if (Pc.light) Color(0xCC303030) else Color(0xCCFFFFFF)
-private val GridLine get() = if (Pc.light) Color(0x99606060) else Color(0x66C8C8C8)
-private val Mark get() = if (Pc.light) Color(0xFF3A3A3A) else Color(0xFFD0D0D0)
+private val FrameLine get() = Pc.pick(0xCCFFFFFF, 0xCC303030)
+private val GridLine get() = Pc.pick(0x66C8C8C8, 0x99606060)
+private val Mark get() = Pc.pick(0xFFD0D0D0, 0xFF3A3A3A)
 // Settings: dark, or with the light interface #dbdedf behind #e4e4e6 groups, #d3d3d5 fields, dark words
-private val PopoverFill get() = if (Pc.light) Color(0xF2DBDEDF) else Color(0xF21F1F1F)
-private val FieldFill get() = if (Pc.light) Color(0xFFD3D3D5) else Color(0xFF242424)
-private val GroupFill get() = if (Pc.light) Color(0xFFE4E4E6) else Color(0xFF2A2A2A)
-private val RowLine get() = if (Pc.light) Color(0xFFD6D6D8) else Color(0xFF3A3A3A)
-private val SettingsInk get() = if (Pc.light) Color(0xFF3B3B3B) else Color(0xFFD2D2D2)
+private val PopoverFill get() = Pc.pick(0xF21F1F1F, 0xF2DBDEDF)
+private val FieldFill get() = Pc.pick(0xFF242424, 0xFFD3D3D5)
+private val GroupFill get() = Pc.pick(0xFF2A2A2A, 0xFFE4E4E6)
+private val RowLine get() = Pc.pick(0xFF3A3A3A, 0xFFD6D6D8)
+private val SettingsInk get() = Pc.pick(0xFFD2D2D2, 0xFF3B3B3B)
 private val Muted = Color(0xFF8E8E93)
 
 /** Which part of the crop's frame a drag takes. */
@@ -303,7 +303,7 @@ private fun RotationSlider(radians: Float, onChange: (Float) -> Unit) {
             }.drawBehind {
                 val y = size.height / 2f
                 val h = 3.dp.toPx()
-                drawRoundRect(if (Pc.light) Color(0xFFCFCFD1) else Color(0xFF555555), Offset(0f, y - h / 2f), Size(size.width, h), CornerRadius(h / 2f))
+                drawRoundRect(Pc.pick(0xFF555555, 0xFFCFCFD1), Offset(0f, y - h / 2f), Size(size.width, h), CornerRadius(h / 2f))
                 drawLine(Muted, Offset(size.width / 2f, y - 6.dp.toPx()), Offset(size.width / 2f, y + 6.dp.toPx()), 1.dp.toPx())
                 val knob = Size(26.dp.toPx(), 15.dp.toPx())
                 val x = (((degrees + 180f) / 360f).coerceIn(0f, 1f) * size.width).coerceIn(knob.width / 2f, size.width - knob.width / 2f)

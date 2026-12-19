@@ -1352,8 +1352,8 @@ private fun galleryDrop(
 }
 private val SwipePillWidth = 94.dp
 private val SwipePillHeight = 56.dp
-private val SwipePillFill get() = if (Pc.light) Color(0xFFF5F5F5) else Color(0xDB1C1C1C)
-private val SwipePillInk get() = if (Pc.light) Color(0xFF575757) else Color(0xFFA9A9A9)
+private val SwipePillFill get() = Pc.pick(0xDB1C1C1C, 0xFFF5F5F5)
+private val SwipePillInk get() = Pc.pick(0xFFA9A9A9, 0xFF575757)
 private val SwipeDeleteFill = Color(0xFFFE604D)
 
 /**
@@ -1823,8 +1823,8 @@ private fun ThumbnailImage(image: ImageBitmap, name: String, scale: ContentScale
 
 // as measured: a thumbnail's shadow dropped below it, and the rim round it
 private val ThumbShadowDrop = 5.dp
-private val ThumbShadow get() = if (Pc.light) Color(0x1D000000) else Color(0x45000000)
-private val ThumbRim get() = if (Pc.light) Color(0xFFBEBEBE) else Color(0xFF424242)
+private val ThumbShadow get() = Pc.pick(0x45000000, 0x1D000000)
+private val ThumbRim get() = Pc.pick(0xFF424242, 0xFFBEBEBE)
 
 /** The thumbnails last decoded, by file: shown while one loads again. */
 private val ThumbnailsShown = android.util.LruCache<String, ImageBitmap>(64)

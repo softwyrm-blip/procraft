@@ -1,0 +1,147 @@
+# Builds a theme-modded ProCraft APK: Soft Blossom (rose) and Bluebell (blue), switchable in
+# Actions › Prefs › Theme, each in dark and light.
+#
+# - Manual run: Actions › Theme APK › Run workflow.
+# - Weekly (Monday 04:00 Beijing): first merges upstream main into this fork's main (a conflict
+#   fails the run, fix it and run again), then builds.
+# - Each run publishes a release tagged theme-<version>-<run> with the arm64 APK, so Obtainium can
+#   follow this fork's releases instead of upstream's.
+#
+# For a stable signing key across builds, add the secrets PROCRAFT_KEYSTORE_BASE64,
+# PROCRAFT_KEYSTORE_PASSWORD, PROCRAFT_KEY_ALIAS and PROCRAFT_KEY_PASSWORD (a .p12 keystore, base64
+# encoded). Without them the build is signed with the runner's debug key: it installs, but a later
+# build may not install over it.
+name: Theme APK
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 20 * * 0"
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  RUST_VERSION: "1.99.0"
+  NDK_VERSION: "29.0.14206865"
+
+jobs:
+  stock-quick-looks:
+    name: Render bundled brush previews
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: theme-stock-quick-looks
+      - name: Install software Vulkan
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1
+      - name: Pack stock Quick Look PNGs
+        run: cargo run --locked -p procraft-core --example stock_quick_looks -- "$RUNNER_TEMP/quick-look.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stock-quick-looks
+          path: ${{ runner.temp }}/quick-look.zip
+          if-no-files-found: error
+
+  apk:
+    name: Theme APK (arm64)
+    needs: stock-quick-looks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Sync with upstream
+        if: github.event_name == 'schedule'
+        run: |
+          git config user.name "theme-bot"
+          git config user.email "theme-bot@users.noreply.github.com"
+          git remote add upstream https://github.com/bearcraft-studios/procraft.git
+          git fetch upstream main
+          git merge --no-edit upstream/main
+          git push origin HEAD:main
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: stock-quick-looks
+          path: assets/brushes
+
+      - name: Read version
+        id: v
+        run: |
+          version="$(sed -n 's/^procraft\.version=//p' android/gradle.properties | tr -d '\r')"
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+          echo "tag=theme-${version}-${GITHUB_RUN_NUMBER}" >>"$GITHUB_OUTPUT"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: aarch64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: theme-android
+
+      - name: Install cargo-ndk and the Android NDK
+        run: |
+          cargo install cargo-ndk --version 4.1.2 --locked
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" >/dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >>"$GITHUB_ENV"
+
+      - name: Signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.PROCRAFT_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d >"$RUNNER_TEMP/release.p12"
+            echo "PROCRAFT_KEYSTORE=$RUNNER_TEMP/release.p12" >>"$GITHUB_ENV"
+          else
+            echo "::warning::No PROCRAFT_KEYSTORE_BASE64 secret: signed with the runner's debug key; a later build may need a reinstall"
+          fi
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build arm64 APK
+        working-directory: android
+        env:
+          PROCRAFT_KEYSTORE_PASSWORD: ${{ secrets.PROCRAFT_KEYSTORE_PASSWORD }}
+          PROCRAFT_KEY_ALIAS: ${{ secrets.PROCRAFT_KEY_ALIAS }}
+          PROCRAFT_KEY_PASSWORD: ${{ secrets.PROCRAFT_KEY_PASSWORD }}
+        run: |
+          ./gradlew --no-daemon :app:assembleFullRelease "-Pprocraft.abis=arm64-v8a" "-Pprocraft.version=${{ steps.v.outputs.version }}"
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          cp app/build/outputs/apk/full/release/app-full-release.apk "$GITHUB_WORKSPACE/dist/procraft-theme-${{ steps.v.outputs.version }}-arm64.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: procraft-theme-apk
+          path: dist/*.apk
+          if-no-files-found: error
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${{ steps.v.outputs.tag }}" dist/*.apk \
+            --title "ProCraft Theme ${{ steps.v.outputs.version }} (build ${{ github.run_number }})" \
+            --notes "Theme-modded ProCraft: Soft Blossom (rose) and Bluebell (blue), switchable in Actions › Prefs › Theme, each dark and light. Built from main at $(git rev-parse --short HEAD)." \
+            --latest

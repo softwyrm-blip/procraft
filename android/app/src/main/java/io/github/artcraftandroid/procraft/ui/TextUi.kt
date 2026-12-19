@@ -82,16 +82,16 @@ import io.github.artcraftandroid.procraft.core.TextRunInfo
 import io.github.artcraftandroid.procraft.core.TextStyleChange
 import kotlin.math.roundToInt
 
-private val SheetFill get() = if (Pc.light) Color(0xFFF3F6F7) else Color(0xFF535353)
-private val SheetBar get() = if (Pc.light) Color(0xFFF3F6F7) else Color(0xFF4F4F4F)
-private val SheetCapsule get() = if (Pc.light) Color(0xFFFBFBFB) else Color(0xFF3E3E3E)
-private val CardFill get() = if (Pc.light) Color(0xFFFAFAFA) else Color(0xFF373737)
+private val SheetFill get() = Pc.pick(0xFF535353, 0xFFF3F6F7)
+private val SheetBar get() = Pc.pick(0xFF4F4F4F, 0xFFF3F6F7)
+private val SheetCapsule get() = Pc.pick(0xFF3E3E3E, 0xFFFBFBFB)
+private val CardFill get() = Pc.pick(0xFF373737, 0xFFFAFAFA)
 private val CardCorner = 22.dp
-private val ButtonFill get() = if (Pc.light) Color(0xFFE6E6E6) else Color(0xFF474747)
-private val SegmentTrack get() = if (Pc.light) Color(0xFFE3E3E3) else Color(0xFF646464)
-private val CapsuleInk get() = if (Pc.light) Color(0xFF565656) else Color(0xFFC5C5C5)
-private val KeyboardDisc get() = if (Pc.light) Color(0xFFFBFBFB) else Color(0xFF393939)
-private val KeyboardBar get() = if (Pc.light) Color(0xFFE9ECED) else Color(0xFF2B2B2B)
+private val ButtonFill get() = Pc.pick(0xFF474747, 0xFFE6E6E6)
+private val SegmentTrack get() = Pc.pick(0xFF646464, 0xFFE3E3E3)
+private val CapsuleInk get() = Pc.pick(0xFFC5C5C5, 0xFF565656)
+private val KeyboardDisc get() = Pc.pick(0xFF393939, 0xFFFBFBFB)
+private val KeyboardBar get() = Pc.pick(0xFF2B2B2B, 0xFFE9ECED)
 private val DoneBlue get() = Pc.tinted(Color(0xFF0190FF))
 private val BoxLine get() = Pc.tinted(Color(0xFF0076FD))
 /** The box's outline and the dots on its sides (as measured, a lighter blue than the caret's). */
@@ -105,8 +105,8 @@ private const val EditTapMs = 300L
 private val TapsReach = 100.dp
 /** The sheet's words: white, black on the light interface. */
 // a design row's track and the middle tick of one that runs both ways
-private val DesignTrack get() = if (Pc.light) Color(0xFFE3E3E3) else Color(0xFF5A5A5A)
-private val DesignTick get() = if (Pc.light) Color(0xFFC8C8C8) else Color(0xFF8A8A8A)
+private val DesignTrack get() = Pc.pick(0xFF5A5A5A, 0xFFE3E3E3)
+private val DesignTick get() = Pc.pick(0xFF8A8A8A, 0xFFC8C8C8)
 private val SheetInk get() = if (Pc.light) Color.Black else Color.White
 
 /**

@@ -32,10 +32,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.artcraftandroid.procraft.canvas.CanvasViewModel
 
-private val PanelFill get() = if (Pc.light) Color(0xFFE2E2E2) else Color(0xFF484848)
-private val PanelTitleInk get() = if (Pc.light) Color(0xFF393939) else Color(0xFFC5C5C5)
-private val ButtonInk get() = if (Pc.light) Color(0xFF4A4A4A) else Color(0xFFA8A8A8)
-private val CloseFill get() = if (Pc.light) Color(0xFFCFCFCF) else Color(0xFF2A2A2A)
+private val PanelFill get() = Pc.pick(0xFF484848, 0xFFE2E2E2)
+private val PanelTitleInk get() = Pc.pick(0xFFC5C5C5, 0xFF393939)
+private val ButtonInk get() = Pc.pick(0xFFA8A8A8, 0xFF4A4A4A)
+private val CloseFill get() = Pc.pick(0xFF2A2A2A, 0xFFCFCFCF)
 
 /**
  * The Copy & Paste panel (three fingers swiped down): Cut, Copy, Copy All, Duplicate, Cut & Paste

@@ -71,25 +71,25 @@ import java.util.Date
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
-private val ScreenFill get() = if (Pc.light) Color(0xFFF3F3F3) else Color(0xFF1F1F1F)
-private val RailFill get() = if (Pc.light) Color(0xFFEBEBEB) else Color(0xFF272727)
-private val CardFill get() = if (Pc.light) Color(0xFFEBEBEB) else Color(0xFF252525)
-private val Ink get() = if (Pc.light) Color(0xFF3B3B3B) else Color(0xFFC1C1C1)
-private val RailIdle get() = if (Pc.light) Color(0xFF3D3D3D) else Color(0xFFAAAAAA)
-private val PhotoFill get() = if (Pc.light) Color(0xFFB3B3B3) else Color(0xFF303030)
-private val PhotoGlyph get() = if (Pc.light) Color(0xFFF5F5F5) else Color(0xFF4E4E4E)
-private val Placeholder get() = if (Pc.light) Color(0xFFB8B8BC) else Color(0xFF605F63)
-private val SignLine get() = if (Pc.light) Color(0xFF9A9A9A) else Color(0xFF494949)
-private val CapsuleFill get() = if (Pc.light) Color(0xFFFBFBFB) else Color(0xFF1A1A1A)
-private val CapsuleEdge get() = if (Pc.light) Color(0xFFE0E0E0) else Color(0xFF373737)
+private val ScreenFill get() = Pc.pick(0xFF1F1F1F, 0xFFF3F3F3)
+private val RailFill get() = Pc.pick(0xFF272727, 0xFFEBEBEB)
+private val CardFill get() = Pc.pick(0xFF252525, 0xFFEBEBEB)
+private val Ink get() = Pc.pick(0xFFC1C1C1, 0xFF3B3B3B)
+private val RailIdle get() = Pc.pick(0xFFAAAAAA, 0xFF3D3D3D)
+private val PhotoFill get() = Pc.pick(0xFF303030, 0xFFB3B3B3)
+private val PhotoGlyph get() = Pc.pick(0xFF4E4E4E, 0xFFF5F5F5)
+private val Placeholder get() = Pc.pick(0xFF605F63, 0xFFB8B8BC)
+private val SignLine get() = Pc.pick(0xFF494949, 0xFF9A9A9A)
+private val CapsuleFill get() = Pc.pick(0xFF1A1A1A, 0xFFFBFBFB)
+private val CapsuleEdge get() = Pc.pick(0xFF373737, 0xFFE0E0E0)
 private val DoneBlue get() = Pc.tinted(Color(0xFF0190FF))
 private val CardCorner = 25.dp
 
 /** Where a wide screen's page starts and ends, beside the pages' card. */
 private val WideContentStart = 358.dp
 private val WideContentEnd = 28.dp
-private val CardEdge get() = if (Pc.light) Color(0xFFDADADA) else Color(0xFF373737)
-private val PageInk get() = if (Pc.light) Color(0xFF3E3E3E) else Color(0xFF797979)
+private val CardEdge get() = Pc.pick(0xFF373737, 0xFFDADADA)
+private val PageInk get() = Pc.pick(0xFF797979, 0xFF3E3E3E)
 // "Sign here" and its clear button: the photo's glyph in dark, darker greys on light
 private val SignInk get() = if (Pc.light) Color(0xFF666666) else PhotoGlyph
 private val SignClear get() = if (Pc.light) Color(0xFF393939) else PhotoGlyph
@@ -322,7 +322,7 @@ fun CanvasInfo(vm: CanvasViewModel) {
 @Composable
 private fun CapsuleText(label: String, onClick: () -> Unit) {
     Box(Modifier.fillMaxHeight().clickable(onClick = onClick).padding(horizontal = 13.dp), contentAlignment = Alignment.Center) {
-        Text(label, color = if (Pc.light) Color(0xFF585858) else Color(0xFFA5A5A5), fontSize = 17.sp)
+        Text(label, color = Pc.pick(0xFFA5A5A5, 0xFF585858), fontSize = 17.sp)
     }
 }
 

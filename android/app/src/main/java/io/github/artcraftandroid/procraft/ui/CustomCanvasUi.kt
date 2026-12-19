@@ -53,19 +53,19 @@ import io.github.artcraftandroid.procraft.gallery.CanvasPreset
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-private val ScreenFill get() = if (Pc.light) Color(0xFFF2F2F2) else Color(0xFF1F1F1F)
-private val PanelFill get() = if (Pc.light) Color(0xFFDFDFDF) else Color(0xFF282828)
-private val Ink get() = if (Pc.light) Color(0xFF3E3E3E) else Color(0xFFAAAAAA)
-private val IdleInk get() = if (Pc.light) Color(0xFF3E3E3E) else Color(0xFF797979)
+private val ScreenFill get() = Pc.pick(0xFF1F1F1F, 0xFFF2F2F2)
+private val PanelFill get() = Pc.pick(0xFF282828, 0xFFDFDFDF)
+private val Ink get() = Pc.pick(0xFFAAAAAA, 0xFF3E3E3E)
+private val IdleInk get() = Pc.pick(0xFF797979, 0xFF3E3E3E)
 private val Editing = Color(0xFF436BF0)
-private val KeypadFill get() = if (Pc.light) Color(0xFFD1D3D8) else Color(0xFF1A1A1A)
-private val DigitFill get() = if (Pc.light) Color(0xFFFFFFFF) else Color(0xFF525252)
-private val KeyFill get() = if (Pc.light) Color(0xFFABB2BB) else Color(0xFF2B2B2B)
-private val UnitChosen get() = if (Pc.light) Color(0xFF818C96) else Color(0xFFA1A1A1)
-private val SwitchTrack get() = if (Pc.light) Color(0xFFD5D5D5) else Color(0xFF353535)
-private val SwitchIdle get() = if (Pc.light) Color(0xFF3B3B3B) else Color(0xFFC1C1C1)
-private val CapsuleFill get() = if (Pc.light) Color(0xFFFBFBFB) else Color(0xFF1A1A1A)
-private val CapsuleEdge get() = if (Pc.light) Color(0xFFE0E0E0) else Color(0xFF373737)
+private val KeypadFill get() = Pc.pick(0xFF1A1A1A, 0xFFD1D3D8)
+private val DigitFill get() = Pc.pick(0xFF525252, 0xFFFFFFFF)
+private val KeyFill get() = Pc.pick(0xFF2B2B2B, 0xFFABB2BB)
+private val UnitChosen get() = Pc.pick(0xFFA1A1A1, 0xFF818C96)
+private val SwitchTrack get() = Pc.pick(0xFF353535, 0xFFD5D5D5)
+private val SwitchIdle get() = Pc.pick(0xFFC1C1C1, 0xFF3B3B3B)
+private val CapsuleFill get() = Pc.pick(0xFF1A1A1A, 0xFFFBFBFB)
+private val CapsuleEdge get() = Pc.pick(0xFF373737, 0xFFE0E0E0)
 private val DoneBlue get() = Pc.tinted(Color(0xFF0190FF))
 
 /** Where the last row the keypad types into (DPI) ends, down from the top: the page's 120, two

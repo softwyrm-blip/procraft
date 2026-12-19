@@ -56,11 +56,11 @@ private val AlertTextSide = 27.5.dp
 private val AlertMostWidth get() = AlertButtonWidth * 3 + AlertButtonGap * 2 + AlertSide * 2
 private val AlertSide = 15.dp
 // dark glass, or light with the light interface
-private val AlertFill get() = if (Pc.light) Color(0xF2E3E3E3) else Color(0xF21E1E1E)
-private val AlertInk get() = if (Pc.light) Color(0xFF222222) else Color(0xFFC5C5C5)
-private val AlertCancelFill get() = if (Pc.light) Color(0xFFD9D9D9) else Color(0xFF2D2D2D)
+private val AlertFill get() = Pc.pick(0xF21E1E1E, 0xF2E3E3E3)
+private val AlertInk get() = Pc.pick(0xFFC5C5C5, 0xFF222222)
+private val AlertCancelFill get() = Pc.pick(0xFF2D2D2D, 0xFFD9D9D9)
 private val AlertCancelInk get() = if (Pc.light) Color.Black else Color.White
-private val AlertDestroyFill get() = if (Pc.light) Color(0xFFFD0100) else Color(0xFFFE2D2E)
+private val AlertDestroyFill get() = Pc.pick(0xFFFE2D2E, 0xFFFD0100)
 private const val ALERT_DIM = 0.7f
 private const val ALERT_START_SCALE = 1.1f
 

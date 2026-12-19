@@ -26,10 +26,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private val HeaderLabel get() = if (Pc.light) Color(0xFF3A3A3A) else Color(0xFFC5C5C5)
-private val ButtonLabel get() = if (Pc.light) Color(0xFF565656) else Color(0xFFA5A5A5)
-private val ChosenLabel get() = if (Pc.light) Color(0xFF3A3A3A) else Color(0xFFC0C0C0)
-private val CapsuleChosen get() = if (Pc.light) Color(0xFFA5A5A5) else Color(0xFF464646)
+private val HeaderLabel get() = Pc.pick(0xFFC5C5C5, 0xFF3A3A3A)
+private val ButtonLabel get() = Pc.pick(0xFFA5A5A5, 0xFF565656)
+private val ChosenLabel get() = Pc.pick(0xFFC0C0C0, 0xFF3A3A3A)
+private val CapsuleChosen get() = Pc.pick(0xFF464646, 0xFFA5A5A5)
 private val DoneBlue get() = Pc.tinted(Color(0xFF0190FF))
 
 /** A full-screen tool's header is this tall. */

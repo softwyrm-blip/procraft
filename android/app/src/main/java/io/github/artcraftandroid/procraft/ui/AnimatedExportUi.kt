@@ -62,14 +62,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
-private val ScreenFill get() = if (Pc.light) Color(0xFFF2F2F2) else Color(0xFF1F1F1F)
-private val TitleInk get() = if (Pc.light) Color(0xFF3D3D3D) else Color(0xFFAAAAAA)
-private val RowInk get() = if (Pc.light) Color(0xFF595959) else Color(0xFFC1C1C1)
-private val PanelFill get() = if (Pc.light) Color(0xFFEBEBEB) else Color(0xFF262626)
-private val PanelEdge get() = if (Pc.light) Color(0xFFDADADA) else Color(0xFF363636)
-private val SegmentTrack get() = if (Pc.light) Color(0xFFD5D5D5) else Color(0xFF3C3C3C)
-private val CapsuleFill get() = if (Pc.light) Color(0xFFFBFBFB) else Color(0xFF1A1A1A)
-private val CapsuleEdge get() = if (Pc.light) Color(0xFFE0E0E0) else Color(0xFF373737)
+private val ScreenFill get() = Pc.pick(0xFF1F1F1F, 0xFFF2F2F2)
+private val TitleInk get() = Pc.pick(0xFFAAAAAA, 0xFF3D3D3D)
+private val RowInk get() = Pc.pick(0xFFC1C1C1, 0xFF595959)
+private val PanelFill get() = Pc.pick(0xFF262626, 0xFFEBEBEB)
+private val PanelEdge get() = Pc.pick(0xFF363636, 0xFFDADADA)
+private val SegmentTrack get() = Pc.pick(0xFF3C3C3C, 0xFFD5D5D5)
+private val CapsuleFill get() = Pc.pick(0xFF1A1A1A, 0xFFFBFBFB)
+private val CapsuleEdge get() = Pc.pick(0xFF373737, 0xFFE0E0E0)
 private val DoneBlue get() = Pc.tinted(Color(0xFF0190FF))
 
 /**
@@ -224,7 +224,7 @@ private fun ExportScreen(
 }
 
 private val PanelWidth = 400.dp
-private val SizeInk get() = if (Pc.light) Color(0xFF3F3F3F) else Color(0xFF8E8E8E)
+private val SizeInk get() = Pc.pick(0xFF8E8E8E, 0xFF3F3F3F)
 
 /**
  * Sharing a model on a turntable: it turning as it will, the settings (the size, once round or
@@ -318,8 +318,8 @@ private fun SettingRow(label: String, on: Boolean, onChange: (Boolean) -> Unit) 
     }
 }
 
-private val ChoiceFill get() = if (Pc.light) Color(0xFFE3E3E3) else Color(0xFF2E2E2E)
-private val SliderTrack get() = if (Pc.light) Color(0xFFDDDDDD) else Color(0xFF3E3E3E)
+private val ChoiceFill get() = Pc.pick(0xFF2E2E2E, 0xFFE3E3E3)
+private val SliderTrack get() = Pc.pick(0xFF3E3E3E, 0xFFDDDDDD)
 
 
 /**
@@ -381,7 +381,7 @@ private val FpsValueRight = 22.dp
 private val FpsLabelY = 18.dp
 private val FpsTrackY = 50.dp
 private val FpsRowHeight = 72.5.dp
-private val FpsTrack get() = if (Pc.light) Color(0xFFDDDDDD) else Color(0xFF333333)
+private val FpsTrack get() = Pc.pick(0xFF333333, 0xFFDDDDDD)
 
 /** One of two choices in a group, 40 tall: the chosen one blue with a tick. */
 @Composable

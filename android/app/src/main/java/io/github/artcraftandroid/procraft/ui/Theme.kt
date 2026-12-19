@@ -8,13 +8,76 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.artcraftandroid.procraft.core.InterfacePart
 
+/** The interface's colour theme: Soft Blossom (rose) or Bluebell (blue), switched in Prefs › Theme. */
+enum class PcTheme(val key: String) {
+    BLOSSOM("blossom"),
+    BLUEBELL("bluebell");
+
+    companion object {
+        fun of(key: String?): PcTheme = entries.firstOrNull { it.key == key } ?: BLOSSOM
+    }
+}
+
 /** Interface colours and sizes. Sizes in dp equal the measured points. */
 object Pc {
     /** The light interface (Prefs) is on: panels and bars go light grey with dark text. */
     var light by mutableStateOf(false)
 
-    /** A colour for the interface as it is now: [dark], or [light] when the light interface is on. */
-    private fun pick(dark: Long, light: Long) = Color(if (this.light) light else dark)
+    /** The colour theme, as picked in Prefs › Theme (Soft Blossom until one is picked). */
+    var theme by mutableStateOf(PcTheme.BLOSSOM)
+
+    /** The accent of the theme showing: rose for Soft Blossom, sea-salt blue for Bluebell. */
+    private val ThemeAccent: Color
+        get() = when (theme) {
+            PcTheme.BLOSSOM -> if (light) Color(0xFFC9647C) else Color(0xFFE58A9B)
+            PcTheme.BLUEBELL -> if (light) Color(0xFF4A7EC0) else Color(0xFF8FBAEE)
+        }
+
+    /** A channel of [colour] (0xRRGGBB) at [shift]. */
+    private fun channel(colour: Long, shift: Int): Int = ((colour shr shift) and 0xFF).toInt()
+
+    /** [low] to [high] (0xRRGGBB) [t] of the way along. */
+    private fun mixed(low: Long, high: Long, t: Float): Int {
+        val r = (channel(low, 16) + (channel(high, 16) - channel(low, 16)) * t).toInt().coerceIn(0, 255)
+        val g = (channel(low, 8) + (channel(high, 8) - channel(low, 8)) * t).toInt().coerceIn(0, 255)
+        val b = (channel(low, 0) + (channel(high, 0) - channel(low, 0)) * t).toInt().coerceIn(0, 255)
+        return (r shl 16) or (g shl 8) or b
+    }
+
+    /**
+     * [value] (0xAARRGGBB) as the theme shows it: the interface's blues become the theme's accent,
+     * other colours that say something (danger red, and the like) stay as they are, and the greys
+     * are laid on the theme's own ramp, from its ink to its paper, keeping their alpha.
+     */
+    private fun themed(value: Long, asLight: Boolean = light): Color {
+        val a = ((value ushr 24) and 0xFF).toInt()
+        val r = ((value shr 16) and 0xFF).toInt()
+        val g = ((value shr 8) and 0xFF).toInt()
+        val b = (value and 0xFF).toInt()
+        val high = maxOf(r, g, b)
+        val low = minOf(r, g, b)
+        if (high - low > 24) {
+            // the interface's blues, and the theme's accent in their place
+            if (b >= r && b >= g) return ThemeAccent.copy(alpha = a / 255f)
+            return Color(value)
+        }
+        val grey = (r * 299 + g * 587 + b * 114) / 1000
+        val t = if (asLight) {
+            ((grey - 0x22).toFloat() / (0xE6 - 0x22)).coerceIn(0f, 1f)
+        } else {
+            ((grey - 0x1C).toFloat() / (0xED - 0x1C)).coerceIn(0f, 1f)
+        }
+        val mapped = when (theme) {
+            PcTheme.BLOSSOM ->
+                if (asLight) mixed(0x4A3340, 0xFFFBF9, t) else mixed(0x1F1526, 0xF8ECF2, t)
+            PcTheme.BLUEBELL ->
+                if (asLight) mixed(0x2E3B55, 0xFAFDFF, t) else mixed(0x14202F, 0xEEF5FD, t)
+        }
+        return Color((a.toLong() shl 24) or mapped.toLong())
+    }
+
+    /** A colour for the interface as it is now: [dark], or [light] when the light interface is on, in the theme's colours. */
+    fun pick(dark: Long, light: Long): Color = themed(if (this.light) light else dark)
 
     val Panel: Color get() = pick(0xF7262626, 0xF7E6E6E6)
     val Row: Color get() = pick(0xFF303030, 0xFFD8D8D8)
@@ -71,7 +134,8 @@ object Pc {
     var accentGiven by mutableStateOf<Color?>(null)
 
     /** [blue], one of the interface's own blues, or the accent a plugin gives in its place (its alpha kept). */
-    fun tinted(blue: Color): Color = accentGiven?.copy(alpha = blue.alpha) ?: blue
+    fun tinted(blue: Color): Color = accentGiven?.copy(alpha = blue.alpha)
+        ?: if (blue.blue > blue.red && blue.blue >= blue.green) ThemeAccent.copy(alpha = blue.alpha) else blue
 
     /** The accent [plugins] give, if any. */
     fun accentOf(plugins: io.github.artcraftandroid.procraft.core.Plugins): Color? =
@@ -83,7 +147,7 @@ object Pc {
     val TextDim: Color get() = pick(0x99FFFFFF, 0x99000000)
     val Disabled: Color get() = pick(0x4DFFFFFF, 0x4D000000)
     val Divider: Color get() = pick(0x26FFFFFF, 0x1F000000)
-    val Surround = Color(0xFF1C1C1C)
+    val Surround: Color get() = themed(0xFF1C1C1C, asLight = false)
 
     // the bar across the top of the canvas
     /** Translucent: #333333 over white, as the bar measures. */
@@ -196,12 +260,12 @@ object Pc {
     val GallerySize: Color get() = pick(0xFF666666, 0xFF6A6A6A)
     val Capsule: Color get() = pick(0xFF1C1C1C, 0xF0F7F7F7)
     val CapsuleEdge: Color get() = pick(0xFF393939, 0x0F000000)
-    val LightPanel = Color(0xFFD5D5D5)
-    val LightText = Color(0xFF393939)
-    val LightRowStrong = Color(0xFFE1E1E1)
-    val LightRow = Color(0xFFDEDEDE)
-    val LightSeparator = Color(0xFFD2D2D2)
-    val LightChip = Color(0xFFD6D6D6)
+    val LightPanel: Color get() = themed(0xFFD5D5D5, asLight = true)
+    val LightText: Color get() = themed(0xFF393939, asLight = true)
+    val LightRowStrong: Color get() = themed(0xFFE1E1E1, asLight = true)
+    val LightRow: Color get() = themed(0xFFDEDEDE, asLight = true)
+    val LightSeparator: Color get() = themed(0xFFD2D2D2, asLight = true)
+    val LightChip: Color get() = themed(0xFFD6D6D6, asLight = true)
 
     // the side bar
     // the bar and the tracks translucent, each straight over what is behind (#2d2d2d and #676767

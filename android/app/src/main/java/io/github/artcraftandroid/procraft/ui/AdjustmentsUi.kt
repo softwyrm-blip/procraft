@@ -76,11 +76,11 @@ import kotlin.math.roundToInt
 
 // light: the band see-through (241 over white, 228 over the surround), the panel near white
 // translucent over the canvas (as measured over white and over a colour)
-private val ModeBar get() = if (Pc.light) Color(0xD6EEEEEE) else Color(0xD63B3B3B)
-private val ModeText get() = if (Pc.light) Color(0xFF6A6A6A) else Color(0xFFC5C5C5)
-private val HsbPanelFill get() = if (Pc.light) Color(0xF7F1F1F1) else Color(0xF71E1E1E)
-private val HsbLabel get() = if (Pc.light) Color(0xFF595959) else Color(0xFF808080)
-private val HsbValue get() = if (Pc.light) Color(0xFF363636) else Color(0xFFEDEDED)
+private val ModeBar get() = Pc.pick(0xD63B3B3B, 0xD6EEEEEE)
+private val ModeText get() = Pc.pick(0xFFC5C5C5, 0xFF6A6A6A)
+private val HsbPanelFill get() = Pc.pick(0xF71E1E1E, 0xF7F1F1F1)
+private val HsbLabel get() = Pc.pick(0xFF808080, 0xFF595959)
+private val HsbValue get() = Pc.pick(0xFFEDEDED, 0xFF363636)
 
 /** A row of the adjustments menu's groups. */
 @Composable
@@ -359,8 +359,8 @@ private fun HsbRow(label: String, value: Float, track: Brush, knobColor: (Float)
     }
 }
 
-private val PanelButton get() = if (Pc.light) Color(0xFFF8F8F8) else Color(0xFF303030)
-private val PanelButtonText get() = if (Pc.light) Color(0xFF515151) else Color(0xFFA6A6A6)
+private val PanelButton get() = Pc.pick(0xFF303030, 0xFFF8F8F8)
+private val PanelButtonText get() = Pc.pick(0xFFA6A6A6, 0xFF515151)
 private val GridLine = Color(0xFF8A8A8A)
 
 private val BALANCE_PAIRS get() = listOf(
@@ -545,7 +545,7 @@ private val CurveNode = Color(0xFF0171EA)
 /** The curve: white, or black with the light interface. */
 private val CurveInk get() = if (Pc.light) Color.Black else Color.White
 /** The Delete pill over a tapped point. */
-private val CurveMenuFill get() = if (Pc.light) Color(0xFFF0F0F0) else Color(0xFF262626)
+private val CurveMenuFill get() = Pc.pick(0xFF262626, 0xFFF0F0F0)
 
 /**
  * The gradient map panel: the gradient library (a tap chooses one, a tap on the chosen one edits
@@ -745,21 +745,21 @@ private fun GradientEditor(vm: CanvasViewModel, index: Int) {
     }
 }
 
-private val GradientBand get() = if (Pc.light) Color(0xFFFFFFFF) else Color(0xFF535353)
+private val GradientBand get() = Pc.pick(0xFF535353, 0xFFFFFFFF)
 private val GradientDone get() = Pc.tinted(Color(0xFF0190FF))
-private val PlusDisc get() = if (Pc.light) Color(0xFFFBFBFB) else Color(0xFF1B1B1B)
-private val PlusRim get() = if (Pc.light) Color(0xFFE1E1E1) else Color(0xFF373737)
-private val PlusGlyph get() = if (Pc.light) Color(0xFF595959) else Color(0xFFAAAAAA)
-private val EditorCard get() = if (Pc.light) Color(0xFFEEEEEE) else Color(0xFF383838)
-private val EditorName get() = if (Pc.light) Color(0xFF3A3A3A) else Color(0xFFC5C5C5)
-private val GradientCard get() = if (Pc.light) Color(0xFFEEEEEE) else Color(0xFF282828)
-private val GradientName get() = if (Pc.light) Color(0xFF5D5D5D) else Color(0xFFC1C1C1)
+private val PlusDisc get() = Pc.pick(0xFF1B1B1B, 0xFFFBFBFB)
+private val PlusRim get() = Pc.pick(0xFF373737, 0xFFE1E1E1)
+private val PlusGlyph get() = Pc.pick(0xFFAAAAAA, 0xFF595959)
+private val EditorCard get() = Pc.pick(0xFF383838, 0xFFEEEEEE)
+private val EditorName get() = Pc.pick(0xFFC5C5C5, 0xFF3A3A3A)
+private val GradientCard get() = Pc.pick(0xFF282828, 0xFFEEEEEE)
+private val GradientName get() = Pc.pick(0xFFC1C1C1, 0xFF5D5D5D)
 
 /** A gradient to map by: its name and colour stops (position, 0xAARRGGBB), in any order. */
 data class GradientPreset(val name: String, val stops: List<Pair<Float, Long>>)
 
-private val MenuButton get() = if (Pc.light) Color(0xFFFFFFFF) else Color(0xFF3B3B3B)
-private val MenuButtonText get() = if (Pc.light) Color(0xFF414141) else Color(0xFFD8D8D8)
+private val MenuButton get() = Pc.pick(0xFF3B3B3B, 0xFFFFFFFF)
+private val MenuButtonText get() = Pc.pick(0xFFD8D8D8, 0xFF414141)
 
 /**
  * The menu a tap on the canvas opens during an adjustment: apply above, undo to the left, preview
@@ -897,9 +897,9 @@ private val LiquifyIcons = mapOf(
     LiquifyKind.EDGE to { PcIcons.LiquifyEdge },
     LiquifyKind.RECONSTRUCT to { PcIcons.LiquifyReconstruct },
 )
-private val LiquifyIdle get() = if (Pc.light) Color(0xFF414141) else Color(0xFFAAAAAA)
-private val LiquifyLabel get() = if (Pc.light) Color(0xFF414141) else Color(0xFFA3A3A3)
-private val LiquifyDim get() = if (Pc.light) Color(0xFF989898) else Color(0xFF575757)
+private val LiquifyIdle get() = Pc.pick(0xFFAAAAAA, 0xFF414141)
+private val LiquifyLabel get() = Pc.pick(0xFFA3A3A3, 0xFF414141)
+private val LiquifyDim get() = Pc.pick(0xFF575757, 0xFF989898)
 
 /**
  * Liquify in a wide window ([width] x 162: 1093 on a 1133 window): its ways, Adjust and Reset as a
@@ -996,7 +996,7 @@ private fun LiquifyUpright(vm: CanvasViewModel, modifier: Modifier) {
 }
 
 /** The track of the kinds a snapped shape or an adjustment can be (QuickShape's kinds, Layer / Pencil). */
-internal val ModesFill get() = if (Pc.light) Color(0xFFFFFFFF) else Color(0xFF7B7B7B)
+internal val ModesFill get() = Pc.pick(0xFF7B7B7B, 0xFFFFFFFF)
 
 /**
  * A kind's icon and words on that track: white on the chosen one's blue and on the dark look's grey
@@ -1134,10 +1134,10 @@ fun PerspectivePuck(vm: CanvasViewModel) {
     }
 }
 
-private val KindsFill get() = if (Pc.light) Color(0xFFFFFFFF) else Color(0xFF535353)
-private val KindsEdge get() = if (Pc.light) Color(0xFFFAFAFA) else Color(0xFF747474)
-private val GlitchTrack get() = if (Pc.light) Color(0xFFDDDDDD) else Color(0xFF2E2E2E)
-private val GlitchTick get() = if (Pc.light) Color(0xFFC8C8C8) else Color(0xFF4A4A4A)
+private val KindsFill get() = Pc.pick(0xFF535353, 0xFFFFFFFF)
+private val KindsEdge get() = Pc.pick(0xFF747474, 0xFFFAFAFA)
+private val GlitchTrack get() = Pc.pick(0xFF2E2E2E, 0xFFDDDDDD)
+private val GlitchTick get() = Pc.pick(0xFF4A4A4A, 0xFFC8C8C8)
 
 private val GLITCH_KINDS get() = listOf(
     Triple(GlitchKind.ARTIFACT, tr("Artifact"), 111.dp),
@@ -1304,8 +1304,8 @@ internal fun OptionSlider(label: String, value: Float, shown: String, width: Dp,
     }
 }
 
-private val ModesText get() = if (Pc.light) Color(0xFF3B3B3B) else Color(0xFFD0D0D0)
-private val ValueChip get() = if (Pc.light) Color(0xFFFFFFFF) else Color(0xFF2A2A2A)
+private val ModesText get() = Pc.pick(0xFFD0D0D0, 0xFF3B3B3B)
+private val ValueChip get() = Pc.pick(0xFF2A2A2A, 0xFFFFFFFF)
 
 private fun GlitchKind.icon() = when (this) {
     GlitchKind.ARTIFACT -> PcIcons.GlitchArtifact
@@ -1378,7 +1378,7 @@ fun NoisePanel(vm: CanvasViewModel, modifier: Modifier = Modifier) {
     }
 }
 
-private val NoiseButton get() = if (Pc.light) Color(0xFFFFFFFF) else Color(0xFF1E1E1E)
+private val NoiseButton get() = Pc.pick(0xFF1E1E1E, 0xFFFFFFFF)
 
 /** The bloom toolbar: transition, size and burn. */
 @Composable
@@ -1453,12 +1453,12 @@ private fun PluginFilterSlider(vm: CanvasViewModel, slider: PluginSlider) {
     ) { along -> vm.setPluginFilterSlider(slider.key, pluginSliderAt(slider, along)) }
 }
 
-private val MoreFill get() = if (Pc.light) Color(0xFFFAFAFA) else Color(0xFF1C1C1C)
-private val MoreEdge get() = if (Pc.light) Color(0xFFE1E1E1) else Color(0xFF3A3A3A)
-private val MoreDots get() = if (Pc.light) Color(0xFF595959) else Color(0xFF9A9A9A)
-private val OptionsMenuFill get() = if (Pc.light) Color(0xF2F0F0F0) else Color(0xF2262626)
-private val OptionsGroupFill get() = if (Pc.light) Color(0xFFFFFFFF) else Color(0xFF1B1B1B)
-private val OptionsLine get() = if (Pc.light) Color(0xFFE2E2E2) else Color(0xFF2E2E2E)
+private val MoreFill get() = Pc.pick(0xFF1C1C1C, 0xFFFAFAFA)
+private val MoreEdge get() = Pc.pick(0xFF3A3A3A, 0xFFE1E1E1)
+private val MoreDots get() = Pc.pick(0xFF9A9A9A, 0xFF595959)
+private val OptionsMenuFill get() = Pc.pick(0xF2262626, 0xF2F0F0F0)
+private val OptionsGroupFill get() = Pc.pick(0xFF1B1B1B, 0xFFFFFFFF)
+private val OptionsLine get() = Pc.pick(0xFF2E2E2E, 0xFFE2E2E2)
 
 /**
  * A toolbar's "•••" button (41 × 40, 3 lower than the sliders' top): it opens a small menu over
