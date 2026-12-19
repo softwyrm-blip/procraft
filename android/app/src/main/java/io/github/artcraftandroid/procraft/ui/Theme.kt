@@ -31,10 +31,10 @@ object Pc {
     /** The accent of the theme showing: rose for Soft Blossom, sea-salt blue for Bluebell, sage green for Matcha. */
     private val ThemeAccent: Color
         get() = when (theme) {
-            PcTheme.BLOSSOM -> if (light) Color(0xFFC9647C) else Color(0xFFE58A9B)
-            PcTheme.BLUEBELL -> if (light) Color(0xFF4A7EC0) else Color(0xFF8FBAEE)
-            PcTheme.MATCHA -> if (light) Color(0xFF4F8160) else Color(0xFF9CC9A2)
-            PcTheme.PEACH -> if (light) Color(0xFFC97A52) else Color(0xFFF0B58E)
+            PcTheme.BLOSSOM -> if (light) Color(0xFFC25D77) else Color(0xFFDD7189)
+            PcTheme.BLUEBELL -> if (light) Color(0xFF4A7EC0) else Color(0xFF6694CE)
+            PcTheme.MATCHA -> if (light) Color(0xFF4F8160) else Color(0xFF66A072)
+            PcTheme.PEACH -> if (light) Color(0xFFB5653E) else Color(0xFFCB8155)
         }
 
     /** A channel of [colour] (0xRRGGBB) at [shift]. */
@@ -172,26 +172,26 @@ object Pc {
 
     /** The current layer's row: a clear tint of the theme (strong enough to spot at a glance), with matching ink. */
     val SelectedRow: Color get() = when (theme) {
-        PcTheme.BLOSSOM -> fixed(0xFF5A3145, 0xFFF3C2D0)
-        PcTheme.BLUEBELL -> fixed(0xFF35538A, 0xFFB3CEF2)
-        PcTheme.MATCHA -> fixed(0xFF355A42, 0xFFBDDCB8)
-        PcTheme.PEACH -> fixed(0xFF6B4128, 0xFFF5C5A6)
+        PcTheme.BLOSSOM -> fixed(0xFF683C55, 0xFFEAA4BA)
+        PcTheme.BLUEBELL -> fixed(0xFF35538A, 0xFF95B8E4)
+        PcTheme.MATCHA -> fixed(0xFF355A42, 0xFF98C492)
+        PcTheme.PEACH -> fixed(0xFF75472C, 0xFFEAA67D)
     }
 
     /** A picked (not current) layer's row: a lighter tint of the same family, so both read apart from plain rows. */
     val PickedRow: Color get() = when (theme) {
-        PcTheme.BLOSSOM -> fixed(0xFF472838, 0xFFF9DDE5)
-        PcTheme.BLUEBELL -> fixed(0xFF2A4066, 0xFFD3E3F8)
-        PcTheme.MATCHA -> fixed(0xFF2A4535, 0xFFD8EBD4)
-        PcTheme.PEACH -> fixed(0xFF4E2F1E, 0xFFFAE0CC)
+        PcTheme.BLOSSOM -> fixed(0xFF573146, 0xFFEFBACB)
+        PcTheme.BLUEBELL -> fixed(0xFF2A4066, 0xFFAFC9EA)
+        PcTheme.MATCHA -> fixed(0xFF2A4535, 0xFFB1D2AD)
+        PcTheme.PEACH -> fixed(0xFF5C3925, 0xFFEFBC9D)
     }
 
     /** Text and glyphs on [SelectedRow] and [PickedRow]. */
     val SelectedRowInk: Color get() = when (theme) {
-        PcTheme.BLOSSOM -> fixed(0xFFFBD9E4, 0xFF5E2237)
-        PcTheme.BLUEBELL -> fixed(0xFFDCEBFF, 0xFF1C3966)
-        PcTheme.MATCHA -> fixed(0xFFD9F0D6, 0xFF1F4A2E)
-        PcTheme.PEACH -> fixed(0xFFFFE2CD, 0xFF6B3416)
+        PcTheme.BLOSSOM -> fixed(0xFFFBD9E4, 0xFF5A1F38)
+        PcTheme.BLUEBELL -> fixed(0xFFDCEBFF, 0xFF14305A)
+        PcTheme.MATCHA -> fixed(0xFFD9F0D6, 0xFF184024)
+        PcTheme.PEACH -> fixed(0xFFFFE2CD, 0xFF5A2A10)
     }
     val Text: Color get() = pick(0xFFFFFFFF, 0xFF222222)
     val TextDim: Color get() = pick(0x99FFFFFF, 0x99000000)
@@ -221,10 +221,10 @@ object Pc {
     val ActionDisc: Color get() = pick(0xFF141414, 0xFFEDEDED)
     val ActionGlyph: Color get() = BarGlyph
     val ColorRing: Color get() = when (theme) {
-        PcTheme.BLOSSOM -> fixed(0xFFE3B6C3, 0xFFC98A9B)
-        PcTheme.BLUEBELL -> fixed(0xFFB2CBEA, 0xFF86A8D4)
-        PcTheme.MATCHA -> fixed(0xFFBBD5BE, 0xFF7FA987)
-        PcTheme.PEACH -> fixed(0xFFF2C9A9, 0xFFD9986F)
+        PcTheme.BLOSSOM -> fixed(0xFFE3B6C3, 0xFFBC7C90)
+        PcTheme.BLUEBELL -> fixed(0xFFB2CBEA, 0xFF6F93C6)
+        PcTheme.MATCHA -> fixed(0xFFBBD5BE, 0xFF6A9474)
+        PcTheme.PEACH -> fixed(0xFFF2C9A9, 0xFFC28258)
     }
     val BarHeight = 44.dp
     val BarMargin = 40.dp
