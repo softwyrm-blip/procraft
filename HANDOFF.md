@@ -1,67 +1,125 @@
-# HANDOFF · ProCraft 安卓主题改版（Soft Blossom / Bluebell）
+# HANDOFF · ProCraft 安卓改版（主题 / 汉化 / 检查更新 / 笔刷收藏）
 
-> 给接手的 AI：这是一个「给开源绘画软件 ProCraft 的安卓端加两套可切换主题」的个人改版项目。
-> 仓库：https://github.com/softwyrm-blip/procraft （fork 自 https://github.com/bearcraft-studios/procraft）
-> 主人是小白，请用中文、一步一步带着做，尽量直接帮他执行命令，少让他自己敲。
+> 给接手的 AI：这是给开源绘画软件 ProCraft 安卓端做的个人改版。主人是小白，请用中文、一步一步带着做，能直接帮他执行命令就少让他自己敲。
+> 先读本文件，再看 `git log --oneline`（下面列了全部提交），基本就能接上。
 
-## 一句话现状
+## 0. 关键信息
 
-- 主题代码已写好并推到 fork 的 `main`（上游 main + 2 个提交）。
-- `.github/workflows/theme-apk.yml` 负责：每周一 04:00（北京时间）自动合并上游 main → 编译 arm64 APK → 发布 Release。
-- 最新构建看：https://github.com/softwyrm-blip/procraft/actions
-- 产物在 Releases：https://github.com/softwyrm-blip/procraft/releases ，文件名 `procraft-theme-<版本>-arm64.apk`。
-- 用户在安卓平板使用（arm64）。装改版前需卸载官方版（签名不同，会清数据，先导出备份）。
+- 上游：https://github.com/bearcraft-studios/procraft （MIT OR Apache-2.0）
+- 我们的 fork：https://github.com/softwyrm-blip/procraft （公开仓库）
+- 主人 GitHub 账号：`softwyrm-blip`（**不要**把密码/token 贴给任何人；登录用 gh 设备码授权）
+- 最新代码在 fork 的 `main` 分支；主题等改动都在上游 main 之上追加提交
+- Releases（安装包）：https://github.com/softwyrm-blip/procraft/releases
+- 自动构建：`.github/workflows/theme-apk.yml`（Actions 页 → Theme APK）
+- 安装包文件名：`procraft-theme-<版本>-arm64.apk`，约 318 MB，仅安卓 arm64
+- 改版版本号规则：上游 `X.Y.Z-xxx` → 改版 `X.Y.Z-theme.<rev>`，rev 取 `(运行号-1) % 98 + 1`，versionCode 随 rev 增大
+- 上游文档：`README.md`、`docs/plugins.md`、`docs/icons/STYLE_GUIDE.md`；翻译检查工具 `python tools/check_i18n.py --catalog --complete`
 
-## 改了什么（都在 fork main 上，可用 `git log` 查看）
+## 1. 现在有哪些改动（按提交顺序）
 
-1. `android/app/src/main/java/io/github/artcraftandroid/procraft/ui/Theme.kt`
-   - 新增 `enum class PcTheme { BLOSSOM, BLUEBELL }`，`Pc.theme` 状态。
-   - `Pc.pick(dark, light)` 从「直接返回原色」改为经过 `themed()` 映射：
-     - 蓝色系（界面强调蓝 0xFF0076FD/0xFF0190FF/0xFF0A84FF 等）→ 主题强调色；
-     - 其他高饱和语义色（危险红等）保持原样；
-     - 中性灰按亮度重排到主题的「墨色 → 纸色」渐变，保留 alpha。
-   - 主题参数（在 `themed()` 的 `mixed(...)` 与 `ThemeAccent` 里）：
-     - BLOSSOM 深色：`#1F1526 → #F8ECF2`，浅色：`#4A3340 → #FFFBF9`，强调色 深 `#E58A9B` / 浅 `#C9647C`
-     - BLUEBELL 深色：`#14202F → #EEF5FD`，浅色：`#2E3B55 → #FAFDFF`，强调色 深 `#8FBAEE` / 浅 `#4A7EC0`
-   - `tinted()` 把各种界面蓝替换为主题强调色（插件给了 accent 时仍优先插件）。
-   - `Surround`、`LightPanel/LightText/LightRow*` 等改为走 `themed()`。
-2. 24 个 UI 文件里 233 处 `if (Pc.light) Color(浅) else Color(深)` 批量改为 `Pc.pick(深, 浅)`，让面板/弹窗/调整面板/图库等都跟随主题。剩余约 19 处 `Color.Black/White` 的明暗翻转未改（可接受）。
-3. `canvas/CanvasViewModel.kt`：新增 `theme` 状态、`changeTheme()`，持久化在 SharedPreferences `"interface"` 的键 `theme`（值为 `blossom` / `bluebell`）。
-4. `ui/ActionsPanel.kt`：Prefs 页最上方新增一行 `Theme`（`opensTheme`），弹菜单选 `Soft Blossom` / `Bluebell`。
-5. `.github/workflows/theme-apk.yml`：自动同步上游 + 编译 + 发 Release（详见文件内注释）。
-6. 桌面/网页概念稿（不在仓库里，仅在原电脑工作区）：
-   - `procraft-concept-soft-blossom.html`、`procraft-concept-bluebell.html`
-   - 配色：BLOSSOM 奶油白 #FFF8F5 / 胭脂粉 #F6D9DF / 玫瑰粉 #E58A9B / 藕荷紫 #C9A3E0 / 蜜桃橙 #F8C3A5 / 深梅 #4A3340；BLUEBELL 雾白 #F8FBFE / 冰川蓝 #DCEBF9 / 海盐蓝 #7FA8DC / 长春花蓝 #A9B8EE / 薄荷青 #BFE3EA / 深海蓝 #2E3B55。
+1. `1c6607f` + `22e85eb` **双主题切换**
+   - `android/.../ui/Theme.kt`：新增 `enum class PcTheme { BLOSSOM, BLUEBELL }`、`Pc.theme` 状态。
+   - `Pc.pick(dark, light)` 改为经 `themed()` 映射：
+     - 蓝色系（0xFF0076FD / 0xFF0190FF / 0xFF0A84FF 等）→ 主题强调色；
+     - 其他高饱和语义色（危险红等）原样保留；
+     - 中性灰按亮度重排到主题「墨色→纸色」渐变，保留 alpha。
+   - 主题参数（`ThemeAccent` 与 `themed()` 里 `mixed(...)`）：
+     - BLOSSOM 深色 `#1F1526 → #F8ECF2`，浅色 `#4A3340 → #F9EBEF`；强调色 深 `#E58A9B` / 浅 `#C9647C`
+     - BLUEBELL 深色 `#14202F → #EEF5FD`，浅色 `#2E3B55 → #E3F0FD`；强调色 深 `#8FBAEE` / 浅 `#4A7EC0`
+   - `tinted()` 把界面蓝替换为主题强调色（插件 accent 优先）；`Surround`、`LightPanel` 等改走 `themed()`。
+   - 24 个 UI 文件 233 处 `if (Pc.light) Color(浅) else Color(深)` 批量改为 `Pc.pick(深, 浅)`（剩余约 19 处 `Color.Black/White` 明暗翻转未改，可接受）。
+   - `CanvasViewModel`：`theme` 状态 + `changeTheme()`，存 SharedPreferences `"interface"` 键 `theme`（`blossom`/`bluebell`）。
+   - `ActionsPanel`：Prefs 页最上方新增 `Theme` 行，菜单选 `Soft Blossom` / `Bluebell`。
+   - 概念稿配色（HTML 不在仓库里，仅原电脑工作区）：BLOSSOM 奶油白 #FFF8F5 / 胭脂粉 #F6D9DF / 玫瑰粉 #E58A9B / 藕荷紫 #C9A3E0 / 蜜桃橙 #F8C3A5 / 深梅 #4A3340；BLUEBELL 雾白 #F8FBFE / 冰川蓝 #DCEBF9 / 海盐蓝 #7FA8DC / 长春花蓝 #A9B8EE / 薄荷青 #BFE3EA / 深海蓝 #2E3B55。
 
-## 常用操作（在本机已登录 GitHub CLI 的前提下）
+2. `8961c71` + `e7b156b` **浅色界面可读性修复**（用户反馈浅色侧栏在蓝画布上看不清、面板在白画布上太淡）
+   - 浅色「纸色」改为带色调（见上），面板/弹窗/图层行/菜单/图库都带主题色；
+   - `Bar`、`Capsule`、`SideBar`、`SliderTrack`、`SliderRim`、`SliderEdge`、`SliderThumb` 单独定制浅色值（更实的带色玻璃、更深的轨道、白色内描边与细边线）。
 
-- 本机便携 gh：`C:\Users\GS\WorkBuddy AI\2026-12-19-08-14-01\tools\gh.exe`（换电脑需重新下载 gh 并 `gh auth login`，需要 `repo` + `workflow` 权限）。
+3. `59091c3` + `9a43d59` **简体中文补齐**
+   - `crates/core/src/i18n/simplified_chinese.rs` 补齐 139 条官方缺失的 zh-Hans 文案（插件商店、二维码导入笔刷提示、内置读取器说明、插件能力标签、相对时间等）；
+   - 新增 `android/app/src/main/res/values-b+zh+Hans/strings.xml`（「最近作品」小组件文案）；
+   - 自加文案译文：`Theme` 主题、`Soft Blossom` 奶油玫瑰、`Bluebell` 铃兰蓝。
+
+4. `9a78720` **CI 版本号修复**：Gradle 的 `procraft.versionCode` 要传「版本基数」（如 `0.0.9-theme.5` → 905），ABI 位由 Gradle 自己加，不能传最终 code。
+
+5. `c5fa041` **写死未走 tr() 的界面文案**
+   - `ColorPanel.kt`：模式标签 Disc/Classic/Harmony/Value/Palettes、调色板切换 Compact/Cards、Color history/Active palette、内置调色板名 Basics/Earth（新增 `paletteTitle()`，并补 zh 词条 基础/大地）。
+   - `GalleryScreen.kt`：Share 按钮、顶栏 Screen Size、左滑 Share/Duplicate/Delete。
+   - `GuideUi.kt`：2D Grid/Isometric/Perspective/Symmetry 显示时 tr。
+   - `AdjustmentsUi.kt`：半调（Full Color/Screen Print/Newspaper）、透视模糊（Positional/Directional）、色散（Perspective/Displace/Transition/Fall off/Blur/Transparency）、QuickShapeKind.label() 全部 tr。
+   - `FloatingPanels.kt` `pieceTitle()`、`QuickMenuUi.kt` 页标题 tr。
+   - Rust `crates/core/src/gallery.rs`：图库顶栏按钮 label 用 `crate::tr(label)`。
+   - Rust `crates/core/src/layers.rs`：默认图层名 `format!("Layer {}")` → `crate::trf("Layer {0}", ...)`，新增 zh 词条 `Layer {0}` → `图层 {0}`。
+
+6. `71038ea` + `9dbfd45` **笔刷名**：曾把 83 个英文专名笔刷（Aberdeen、Victoria Street 等）音译成中文，用户决定**不改笔刷专名**，已回退 `brush_names/zh-Hans.json`，仅保留 `BrushLibrary.kt` 左滑 `Reset` 的 tr 修复。**不要再翻译这些笔刷专名。**
+
+7. `8c584ae` **内置「检查更新」（轻量版）**
+   - 新文件 `android/.../ui/UpdateCheck.kt`：
+     - `UPDATE_REPO = "softwyrm-blip/procraft"`；
+     - `versionOfTag("theme-<version>-<run>") → "<version>"`；
+     - `checkForUpdate(currentVersion)` 请求 `https://api.github.com/repos/softwyrm-blip/procraft/releases/latest`（12s 超时，UA `ProCraft-Theme`），取 `tag_name` 对比版本；有新版返回 `UpdateResult.Newer(version, notes, arm64ApkUrl)`；403 返回限流文案；非 200 返回「服务器返回了 code」；异常返回网络错误文案。
+   - `ActionsPanel.kt` Help 页第一组新增 `Check for updates` 行（右侧显示当前版本/正在检查…）；点击后在 IO 线程检查：
+     - 最新 → 对话框「当前已是最新版本（{0}）。」
+     - 失败 → 对话框「无法检查更新。」+ 原因
+     - 有新版 → `Alert`「发现新版本」显示版本号 + 更新说明（截 600 字），按钮「下载」用浏览器打开 APK 直链，「稍后」关闭。
+   - 未加任何新权限（仅用已有 INTERNET）。未做应用内下载/安装（方案 B 可在此基础上扩展：REQUEST_INSTALL_PACKAGES、复用 FileProvider authority `${applicationId}.files`、下载到 cache、校验、ACTION_VIEW 调系统安装器）。
+   - 新增 zh 词条：Update available / You're using the latest version ({0}). / Version {0} is ready to download. / …\n\n{1} / Download / Later。
+
+8. `fb4323a` **笔刷收藏**
+   - `CanvasViewModel.kt`：新增 `FAVORITES_SET = -2`；`favoriteBrushes: List<String>`（元素 `"set:index"`，按收藏顺序）存 SharedPreferences `"interface"` 键 `brush_favorites`（逗号分隔字符串）；`isBrushFavorite(b)`、`toggleBrushFavorite(b)`；`showSet(FAVORITES_SET)` 直接返回；原先 `shownSet != RECENT_SET` 的判断改为 `shownSet >= 0`（libraryChanged / newBrush / moveBrushSet / addBrushesRead / libraryOpens）。
+   - `BrushLibrary.kt`：左侧列表最上方新增「Favorites / 收藏」行（在 Recent 上方，`revealRow` 与 `foundBrush` 滚动索引由 `shownSet + 1` 改为 `+ 2`）；`favorites` 为虚拟集合：列表由 `favoriteBrushes` 解析 `set:index` 得到；普通组笔刷长按菜单/左滑新增「收藏/取消收藏」；收藏视图内长按/左滑为「查找/取消收藏」，不可拖动、不可多选、不显示删除；新增 zh 词条 Favorites/Favorite/Unfavorite。
+   - 已知限制：收藏按 `set:index` 记录，笔刷被移动/删除后可能失效（失效项在展示时自动忽略，不会崩溃）。
+
+9. `7e08fb7` + `9a43d59` + 本文件：交接文档。
+
+## 2. 签名与自动构建（重要）
+
+- **固定签名密钥已配置**：fork 的 Secrets 有 `PROCRAFT_KEYSTORE_BASE64`、`PROCRAFT_KEYSTORE_PASSWORD`、`PROCRAFT_KEY_ALIAS`（值 `procraft`）、`PROCRAFT_KEY_PASSWORD`。
+  - keystore 备份在原开发机 `C:\Users\GS\WorkBuddy AI\2026-12-19-08-14-01\signing\`（`procraft-release.p12`、`password.txt`、`.b64`、`README.txt`）。**换电脑不会带过去；如需长期保留请让主人备份该文件夹**。Secret 无法读回，丢了只能换新密钥（届时用户需卸载重装一次）。
+- **安装覆盖规则**：最早的 `0.0.9-beta (build 1)` 是调试签名，从它升级必须卸载一次；从 `0.0.9-theme.5` 起都是固定签名，可直接覆盖安装，数据保留。
+- **`theme-apk.yml` 行为**：
+  - 触发：`workflow_dispatch` 手动 + 每周一 04:00（北京时间）定时（cron `0 20 * * 0` UTC）。
+  - 定时任务先 `git merge upstream/main` 再 `push origin HEAD:main`（有冲突会失败并邮件提醒，需要人工/AI 解决后重跑）。
+  - job `stock-quick-looks` 先渲染笔刷预览包；job `apk` 装 JDK17、Rust 1.99.0、cargo-ndk 4.1.2、NDK 29.0.14206865，读 `android/gradle.properties` 上游版本算改版版本号/versionCode，`./gradlew :app:assembleFullRelease -Pprocraft.abis=arm64-v8a -Pprocraft.version=... -Pprocraft.versionCode=...`，产物复制为 `dist/procraft-theme-<版本>-arm64.apk`，`gh release create theme-<版本>-<run号> ... --latest`。
+  - 注意：目前定时任务**每次都会完整构建**（即使上游没变化），约 17–25 分钟；可选优化：仅在上游有新提交时才构建。
+- **成本**：公开仓库 GitHub Actions 免费；私有仓库每月 2000 分钟额度（别改私有）。
+- **限流**：GitHub 匿名 API 每 IP 每小时 60 次；Obtainium 刷新频繁会报限流（用户已不用 Obtainium，改为看 Releases 页面/Atom 源/应用内检查更新）。Atom 源无此限制：`https://github.com/softwyrm-blip/procraft/releases.atom`。
+
+## 3. 常用操作（本机）
+
+- 便携 gh：`C:\Users\GS\WorkBuddy AI\2026-12-19-08-14-01\tools\gh.exe`（换电脑重新下载 gh 并 `gh auth login`，需要 `repo` + `workflow` scope：`gh auth refresh -h github.com -s workflow`）。
 - 手动触发构建：`gh workflow run theme-apk.yml --repo softwyrm-blip/procraft --ref main`
-- 看运行：`gh run list --repo softwyrm-blip/procraft --workflow theme-apk.yml`
+- 看运行：`gh run list --repo softwyrm-blip/procraft --workflow theme-apk.yml --limit 3`
 - 看日志：`gh run view <id> --repo softwyrm-blip/procraft --log-failed`
-- 直接推代码（本机 gh 不在 PATH 时）：
+- 推代码（gh 不在 PATH 时）：
   `git -c credential.helper= -c credential.helper='!"<gh.exe 路径>" auth git-credential' push https://github.com/softwyrm-blip/procraft.git main`
+- 本地仓库是 `--filter=blob:none --sparse` 浅克隆，缺文件时 `git sparse-checkout add <path>`（网络偶发失败就重试）。
+- 原开发机**没有 JDK/Android SDK/NDK/Rust**，无法本地编译，所有验证靠 GitHub Actions；Kotlin/Rust 改动前仔细核对括号/签名，改完推上去看 CI。
 
-## 注意事项 / 已知坑
+## 4. 上游更新了怎么办
 
-- 原开发机没有 JDK / Android SDK / NDK / Rust，**未在本地编译过**，编译验证靠 GitHub Actions；报错就 `gh run view --log-failed` 看日志修。
-- 固定签名密钥已配置在 fork 的 Secrets（`PROCRAFT_KEYSTORE_BASE64`、`PROCRAFT_KEYSTORE_PASSWORD`、`PROCRAFT_KEY_ALIAS`、`PROCRAFT_KEY_PASSWORD`），keystore 备份在开发机工作区 `signing/` 文件夹（请勿丢）。
-- 构建版本号规则：上游 `X.Y.Z-xxx` 的主题构建命名为 `X.Y.Z-theme.<rev>`（rev 1..98 随运行号递增），versionCode 同步增大，Obtainium 才会提示更新。
-- 上游发新版时，定时任务 `git merge upstream/main`；有冲突会失败，需要人工解决后重跑。
-- 同版本号的小改（只调颜色）versionCode 不变，Obtainium 可能不提示更新，手动重装 APK 即可。
-- 配色要微调：只改 `Theme.kt` 里的 `ThemeAccent` 和 `themed()` 的 `mixed(...)` 参数，提交推送后手动跑一次 workflow。
-- 用户的 GitHub 账号：`softwyrm-blip`。公开仓库，Actions 免费；勿改成私有仓库（私有有每月额度）。
+1. **自动**：每周一定时任务会合并上游 main 并出包；成功后 Releases 出现新版本。可让主人关注 fork 的 Releases，或让助手读 `releases.atom` 汇报。
+2. **冲突处理**：定时任务失败时，看 `gh run view <id> --log-failed`。常见冲突文件及策略：
+   - `Theme.kt` / `ActionsPanel.kt` / `BrushLibrary.kt` / `CanvasViewModel.kt`：上游若重构界面，优先采用上游结构，再把我们的改动（主题引擎、Theme 行、检查更新行、收藏行/分支）重新挂上去。
+   - `simplified_chinese.rs`：纯数据文件。**同一 key 上游已有中文就采用上游译文**（更贴合官方新文案），上游缺的保留我们的；去重、按 key 排序（原文件是 ASCII 升序、4 空格缩进、长条目换行）。可写脚本按 key 合并，以上游优先。
+   - `gallery.rs` / `layers.rs`：两处很小的 tr 包装，容易重放。
+   - 上游若做了官方主题/全汉化/收藏/更新器：优先保留上游实现，撤掉我们对应的重复改动，只保留上游没有的部分。
+3. **合并后验证**：`python tools/check_i18n.py --catalog --complete 2>&1 | grep simplified_chinese` 应为空（zh-Hans 无缺失）；再触发构建确认成功。
+4. 版本号：上游 `procraft.version` 变了，workflow 自动按新版本算 `X.Y.Z-theme.<rev>` 和 versionCode，无需手改。
 
-## 接手后先做什么
+## 5. 已知问题 / 注意
 
-1. `gh auth status`（或让用户 `gh auth login`，记得要 `workflow` scope：`gh auth refresh -h github.com -s workflow`）。
-2. `gh run list --repo softwyrm-blip/procraft --workflow theme-apk.yml --limit 3` 看最近构建是否成功。
-3. 如果失败，看日志修；成功则把最新 Release 的 APK 链接给用户，并指导：卸载官方版 → 安装 APK → 扳手 › Prefs › Theme 切主题。
+- `theme-apk.yml` 定时任务若仓库连续 60 天完全无提交会被 GitHub 停用（上游活跃时每周合并提交即算活动；停了点 Re-enable）。
+- 应用内检查更新走 `api.github.com`，国内网络可能偶发失败，会弹中文错误；手动检查频率低，不会撞 60 次/小时限制。
+- 笔刷收藏按 `set:index` 存储，移动/删除笔刷可能让收藏项失效（展示时自动跳过）；如需更稳可改成存稳定 id（需改 Rust 核心）。
+- 汉化剩余未走 tr 的零散点：`GalleryScreen.kt` 关于页版本字符串 `Version … Build …`（原生英文拼接），如需可顺手 tr。
+- 主题改动后用户反馈：浅色已加深过一次；如果还要调，只改 `Theme.kt` 里 `ThemeAccent` 与 `themed()` 的 `mixed(...)` 锚点，以及 `SideBar/SliderTrack` 等浅色定制值。
 
-## 简体中文本地化（已做）
+## 6. 新对话 / 换电脑怎么交接
 
-- 官方 zh-Hans 目录原本缺 139 条 UI 文案，已全部补进 `crates/core/src/i18n/simplified_chinese.rs`（现 1961 条，`python tools/check_i18n.py --catalog --complete` 对 zh-Hans 零缺失）。
-- 新增 `android/app/src/main/res/values-b+zh+Hans/strings.xml`（最近作品小组件文案）。
-- 我们自加的 `Theme` / `Soft Blossom` / `Bluebell` 已译为「主题 / 奶油玫瑰 / 铃兰蓝」。
-- 如果上游以后也做了全汉化：冲突只会出现在 `simplified_chinese.rs`（数据文件）。解决原则：同一 key 上游已有译文就以上游为准（更贴合官方新文案），上游仍缺的保留我们的译文，去重后按 key 排序；可写脚本自动合并（以 key 为单位，上游优先）。代码逻辑零冲突。
-- 检查命令：`python tools/check_i18n.py --catalog --complete 2>&1 | grep simplified_chinese`（无输出即完整）。
+- 新 AI 直接读本文件：https://github.com/softwyrm-blip/procraft/blob/main/HANDOFF.md
+- 主人只需说：
+  > 继续我的 ProCraft 安卓改版项目，先读 https://github.com/softwyrm-blip/procraft/blob/main/HANDOFF.md ，再帮我看看最新构建和 Release 状态。我是小白，请中文一步步带我。
+- 新电脑准备：浏览器登录 GitHub；让 AI 帮装 gh CLI 并 `gh auth login`（授权后 `gh auth refresh -h github.com -s workflow`）。不需要原电脑的概念稿/补丁/gh.exe；只有 `signing/` 备份需要主人自己拷走保存。
+- 安装包始终在 Releases 页面下载；已装 `theme.5` 及之后的版本可直接覆盖安装。
