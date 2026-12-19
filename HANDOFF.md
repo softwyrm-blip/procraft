@@ -45,7 +45,8 @@
 ## 注意事项 / 已知坑
 
 - 原开发机没有 JDK / Android SDK / NDK / Rust，**未在本地编译过**，编译验证靠 GitHub Actions；报错就 `gh run view --log-failed` 看日志修。
-- 默认没有签名密钥，Release 用 runner 的 debug key 签名；同一版本号重复构建，签名可能变化导致要卸载重装。想要稳定签名：在 fork 的 Secrets 里加 `PROCRAFT_KEYSTORE_BASE64`、`PROCRAFT_KEYSTORE_PASSWORD`、`PROCRAFT_KEY_ALIAS`、`PROCRAFT_KEY_PASSWORD`。
+- 固定签名密钥已配置在 fork 的 Secrets（`PROCRAFT_KEYSTORE_BASE64`、`PROCRAFT_KEYSTORE_PASSWORD`、`PROCRAFT_KEY_ALIAS`、`PROCRAFT_KEY_PASSWORD`），keystore 备份在开发机工作区 `signing/` 文件夹（请勿丢）。
+- 构建版本号规则：上游 `X.Y.Z-xxx` 的主题构建命名为 `X.Y.Z-theme.<rev>`（rev 1..98 随运行号递增），versionCode 同步增大，Obtainium 才会提示更新。
 - 上游发新版时，定时任务 `git merge upstream/main`；有冲突会失败，需要人工解决后重跑。
 - 同版本号的小改（只调颜色）versionCode 不变，Obtainium 可能不提示更新，手动重装 APK 即可。
 - 配色要微调：只改 `Theme.kt` 里的 `ThemeAccent` 和 `themed()` 的 `mixed(...)` 参数，提交推送后手动跑一次 workflow。

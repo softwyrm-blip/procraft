@@ -273,20 +273,34 @@ object Pc {
     // the bar and the tracks translucent, each straight over what is behind (#2d2d2d and #676767
     // over white; light 235 and 244); the thumbs opaque (#a6a6a6 over white and over the dark
     // surround alike; white on the light look), each with a soft shadow a point below it
-    val SideBar: Color get() = pick(0xE7171717, 0xCFE5E5E5)
-    val SliderTrack: Color get() = pick(0xC93E3E3E, 0xBFF0F0F0).let { c -> sliderLook.trackOpacity?.let { c.copy(alpha = it) } ?: c }
+    // light: the bar and the tracks tinted with the theme's colour and more solid, so that they
+    // still read over a bright canvas (a blue one washed the old pale glass out)
+    val SideBar: Color get() = if (light) when (theme) {
+        PcTheme.BLOSSOM -> Color(0xEEF8E9EC)
+        PcTheme.BLUEBELL -> Color(0xEEDDEAF9)
+    } else themed(0xE7171717, asLight = false)
+    val SliderTrack: Color get() {
+        val base = if (light) when (theme) {
+            PcTheme.BLOSSOM -> Color(0xF2E7C5D0)
+            PcTheme.BLUEBELL -> Color(0xF2BCD4EF)
+        } else themed(0xC93E3E3E, asLight = false)
+        return sliderLook.trackOpacity?.let { base.copy(alpha = it) } ?: base
+    }
 
     /** How the side bar's slider tracks look as a plugin says (their opacity, and whether what is behind is frosted). */
     var sliderLook by mutableStateOf(io.github.artcraftandroid.procraft.core.SliderLook(null, null))
     // a lighter rim round each track, more of what is behind showing through it (#5a5a5a over the
     // dark surround, #969696 over white; light 249 over white)
-    val SliderRim: Color get() = pick(0xB96E6E6E, 0xB9F7F7F7)
+    val SliderRim: Color get() = if (light) Color(0xE6FFFFFF) else themed(0xB96E6E6E, asLight = false)
     val SliderRimWidth = 0.8.dp
     // a hairline round each track's window in the bar, a little darker than the bar (38 against
     // the dark bar's 45 over white, about 220 against the light bar's 235)
-    val SliderEdge: Color get() = pick(0x28000000, 0x10000000)
+    val SliderEdge: Color get() = if (light) when (theme) {
+        PcTheme.BLOSSOM -> Color(0x334A3340)
+        PcTheme.BLUEBELL -> Color(0x332E3B55)
+    } else themed(0x28000000, asLight = false)
     val SliderEdgeWidth = 0.5.dp
-    val SliderThumb: Color get() = pick(0xFFA6A6A6, 0xFFFFFFFF)
+    val SliderThumb: Color get() = if (light) Color(0xFFFFFFFF) else themed(0xFFA6A6A6, asLight = false)
     /**
      * A value saved on a slider (a notch): a short bar across the track, mid grey and see-through
      * on either look, so that it shows on the dark track and the light one (119 over the dark

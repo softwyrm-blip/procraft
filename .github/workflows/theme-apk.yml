@@ -83,8 +83,18 @@ jobs:
       - name: Read version
         id: v
         run: |
-          version="$(sed -n 's/^procraft\.version=//p' android/gradle.properties | tr -d '\r')"
+          upstream="$(sed -n 's/^procraft\.version=//p' android/gradle.properties | tr -d '\r')"
+          IFS=. read -r major minor patch_rest <<<"$upstream"
+          patch="${patch_rest%%-*}"
+          # Theme builds of the same upstream version get the next pre-release number (1..98),
+          # so the version code rises and Obtainium offers each one as an update.
+          rev=$(( (GITHUB_RUN_NUMBER - 1) % 98 + 1 ))
+          base=$(( ((major * 100 + minor) * 100 + patch) * 100 + rev ))
+          code=$(( base * 10 + 2 ))
+          version="${major}.${minor}.${patch}-theme.${rev}"
+          echo "upstream=$upstream" >>"$GITHUB_OUTPUT"
           echo "version=$version" >>"$GITHUB_OUTPUT"
+          echo "code=$code" >>"$GITHUB_OUTPUT"
           echo "tag=theme-${version}-${GITHUB_RUN_NUMBER}" >>"$GITHUB_OUTPUT"
 
       - uses: actions/setup-java@v4
@@ -127,7 +137,7 @@ jobs:
           PROCRAFT_KEY_ALIAS: ${{ secrets.PROCRAFT_KEY_ALIAS }}
           PROCRAFT_KEY_PASSWORD: ${{ secrets.PROCRAFT_KEY_PASSWORD }}
         run: |
-          ./gradlew --no-daemon :app:assembleFullRelease "-Pprocraft.abis=arm64-v8a" "-Pprocraft.version=${{ steps.v.outputs.version }}"
+          ./gradlew --no-daemon :app:assembleFullRelease "-Pprocraft.abis=arm64-v8a" "-Pprocraft.version=${{ steps.v.outputs.version }}" "-Pprocraft.versionCode=${{ steps.v.outputs.code }}"
           mkdir -p "$GITHUB_WORKSPACE/dist"
           cp app/build/outputs/apk/full/release/app-full-release.apk "$GITHUB_WORKSPACE/dist/procraft-theme-${{ steps.v.outputs.version }}-arm64.apk"
 
@@ -142,6 +152,6 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release create "${{ steps.v.outputs.tag }}" dist/*.apk \
-            --title "ProCraft Theme ${{ steps.v.outputs.version }} (build ${{ github.run_number }})" \
+            --title "ProCraft Theme ${{ steps.v.outputs.version }} (upstream ${{ steps.v.outputs.upstream }})" \
             --notes "Theme-modded ProCraft: Soft Blossom (rose) and Bluebell (blue), switchable in Actions › Prefs › Theme, each dark and light. Built from main at $(git rev-parse --short HEAD)." \
             --latest
