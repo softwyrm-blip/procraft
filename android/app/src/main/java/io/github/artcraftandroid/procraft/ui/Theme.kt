@@ -65,15 +65,16 @@ object Pc {
         }
         val grey = (r * 299 + g * 587 + b * 114) / 1000
         val t = if (asLight) {
-            ((grey - 0x22).toFloat() / (0xE6 - 0x22)).coerceIn(0f, 1f)
+            ((grey - 0x22).toFloat() / (0xF2 - 0x22)).coerceIn(0f, 1f)
         } else {
             ((grey - 0x1C).toFloat() / (0xED - 0x1C)).coerceIn(0f, 1f)
         }
+        // light papers are tinted, not white: a white panel over a white canvas had no edge
         val mapped = when (theme) {
             PcTheme.BLOSSOM ->
-                if (asLight) mixed(0x4A3340, 0xFFFBF9, t) else mixed(0x1F1526, 0xF8ECF2, t)
+                if (asLight) mixed(0x4A3340, 0xF9EBEF, t) else mixed(0x1F1526, 0xF8ECF2, t)
             PcTheme.BLUEBELL ->
-                if (asLight) mixed(0x2E3B55, 0xFAFDFF, t) else mixed(0x14202F, 0xEEF5FD, t)
+                if (asLight) mixed(0x2E3B55, 0xE3F0FD, t) else mixed(0x14202F, 0xEEF5FD, t)
         }
         return Color((a.toLong() shl 24) or mapped.toLong())
     }
@@ -154,7 +155,10 @@ object Pc {
     // the bar across the top of the canvas
     /** Translucent: #333333 over white, as the bar measures. */
     // light, see-through enough to read 226 over the light surround and 235 over white
-    val Bar: Color get() = pick(0xE61C1C1C, 0xCFE6E6E6)
+    val Bar: Color get() = if (light) when (theme) {
+        PcTheme.BLOSSOM -> Color(0xE6F4E3E8)
+        PcTheme.BLUEBELL -> Color(0xE6D7E6F6)
+    } else themed(0xE61C1C1C, asLight = false)
     val BarText: Color get() = pick(0xFFAAAAAA, 0xFF3B3B3B)
     val BarGlyph: Color get() = pick(0xFFC7C7C7, 0xFF373737)
     val BarGlyphSelected: Color get() = tinted(Color(0xFF0076FD))
@@ -260,7 +264,7 @@ object Pc {
     val GalleryTitle: Color get() = pick(0xFFF0F0F0, 0xFF3C3C3C)
     val GalleryText: Color get() = pick(0xFFAAAAAA, 0xFF595959)
     val GallerySize: Color get() = pick(0xFF666666, 0xFF6A6A6A)
-    val Capsule: Color get() = pick(0xFF1C1C1C, 0xF0F7F7F7)
+    val Capsule: Color get() = if (light) Color(0xF5FFFFFF) else themed(0xFF1C1C1C, asLight = false)
     val CapsuleEdge: Color get() = pick(0xFF393939, 0x0F000000)
     val LightPanel: Color get() = themed(0xFFD5D5D5, asLight = true)
     val LightText: Color get() = themed(0xFF393939, asLight = true)
@@ -276,8 +280,8 @@ object Pc {
     // light: the bar and the tracks tinted with the theme's colour and more solid, so that they
     // still read over a bright canvas (a blue one washed the old pale glass out)
     val SideBar: Color get() = if (light) when (theme) {
-        PcTheme.BLOSSOM -> Color(0xEEF8E9EC)
-        PcTheme.BLUEBELL -> Color(0xEEDDEAF9)
+        PcTheme.BLOSSOM -> Color(0xF0F4E2E8)
+        PcTheme.BLUEBELL -> Color(0xF0D9E7F7)
     } else themed(0xE7171717, asLight = false)
     val SliderTrack: Color get() {
         val base = if (light) when (theme) {
