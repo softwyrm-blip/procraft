@@ -49,9 +49,21 @@ object Pc {
      * other colours that say something (danger red, and the like) stay as they are, and the greys
      * are laid on the theme's own ramp, from its ink to its paper, keeping their alpha.
      */
+    /**
+     * Colours already worked out for the theme and look showing: the getters run on every frame
+     * and every row, and the mapping is worth doing once each, not again for each read.
+     */
+    private val themedCache = java.util.concurrent.ConcurrentHashMap<Long, Color>()
+
     private fun themed(value: Long): Color = themed(value, light)
 
     private fun themed(value: Long, asLight: Boolean): Color {
+        val flags = (if (theme == PcTheme.BLOSSOM) 0L else 1L) or (if (asLight) 2L else 0L) or (if (light) 4L else 0L)
+        val key = (flags shl 32) or (value and 0xFFFFFFFFL)
+        return themedCache[key] ?: themedNow(value, asLight).also { themedCache[key] = it }
+    }
+
+    private fun themedNow(value: Long, asLight: Boolean): Color {
         val a = ((value ushr 24) and 0xFF).toInt()
         val r = ((value shr 16) and 0xFF).toInt()
         val g = ((value shr 8) and 0xFF).toInt()
