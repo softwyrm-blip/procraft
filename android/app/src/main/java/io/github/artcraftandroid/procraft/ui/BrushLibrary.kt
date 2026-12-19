@@ -832,7 +832,7 @@ fun BrushLibrary(vm: CanvasViewModel, arrowX: Dp, modifier: Modifier = Modifier,
                                         SwipeAction(PcIcons.SwipeShare, tr("Share")) { share(b) },
                                         SwipeAction(PcIcons.SwipeDuplicate, tr("Duplicate")) { vm.duplicateBrush(b) },
                                         // changed from how it came with the app: back to that
-                                        if (b.index in resettable) SwipeAction(PcIcons.SwipeReset, "Reset") { resetting = b } else null,
+                                        if (b.index in resettable) SwipeAction(PcIcons.SwipeReset, tr("Reset")) { resetting = b } else null,
                                         SwipeAction(PcIcons.SwipeTrash, tr("Delete"), SwipeDelete, Color.White) { deleting = tr("Delete this brush?") to { vm.deleteBrush(b) } },
                                     )
                                 },
