@@ -177,7 +177,7 @@ private val SwipeDelete = Color(0xFFFF473D)
 /** How far right a row slides to be picked. */
 private val PickReach = 72.dp
 /** A picked row (the current one stays blue). */
-private val PickedRow = Color(0xFF2C5281)
+private val PickedRow get() = Pc.PickedRow
 private val LockedLetter = Color(0xFF808080)
 /** The options never go higher than this from the window's top (the top bar and a gap). */
 private val OptionsTop = 57.dp
@@ -918,7 +918,7 @@ private fun GroupRow(
     val window = RoundedCornerShape(androidx.compose.ui.unit.lerp(2.dp, 4.dp, closed))
     Row(
         Modifier.fillMaxWidth().height(height).clip(shape)
-            .background(if (l.current) Pc.RowSelected else if (l.picked) PickedRow else Pc.LayerRow)
+            .background(if (l.current) Pc.SelectedRow else if (l.picked) PickedRow else Pc.LayerRow)
             .labelled(l)
             .clickable(onClick = onTap)
             .padding(start = indent + GroupIndent * l.depth.toInt()),
@@ -979,7 +979,7 @@ private fun MiniRow(vm: CanvasViewModel, l: LayerInfo, depth: Int) {
     val ink = if (l.current || l.picked) Color.White else Pc.PanelTitle
     Row(
         Modifier.fillMaxWidth().height(if (group) GroupHeight else if (mask || masked) MaskedRowHeight else RowHeight)
-            .background(if (l.current) Pc.RowSelected else if (l.picked) PickedRow else Pc.LayerRow)
+            .background(if (l.current) Pc.SelectedRow else if (l.picked) PickedRow else Pc.LayerRow)
             .labelled(l)
             .padding(start = GroupIndent * depth),
         verticalAlignment = Alignment.CenterVertically,
@@ -1035,13 +1035,13 @@ private fun LayerRow(
     Row(
         Modifier.fillMaxWidth().height(if (mask || masked) MaskedRowHeight else RowHeight).clip(shape)
             // the layer a selected mask belongs to shows a darker blue
-            .background(if (selected) Pc.RowSelected else if (l.picked) PickedRow else if (owner) MaskOwnerRow else Pc.LayerRow)
+            .background(if (selected) Pc.SelectedRow else if (l.picked) PickedRow else if (owner) MaskOwnerRow else Pc.LayerRow)
             .labelled(l)
             .clickable(onClick = onTap)
             .padding(start = indent + (if (l.clipped) 18.dp else 0.dp) + GroupIndent * l.depth.toInt()),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val ink = if (selected || l.picked) Color.White else Pc.PanelTitle
+        val ink = if (selected || l.picked) Pc.SelectedRowInk else Pc.PanelTitle
         if (l.clipped) Icon(PcIcons.Clip, contentDescription = tr("Clipped"), tint = ink, modifier = Modifier.size(16.dp))
         // a mask's thumbnail and its layer's join into one, rounded only at the outer corners
         val corner = 4.dp
@@ -1095,7 +1095,7 @@ private fun LayerRow(
             }
         }
         Box(Modifier.size(44.dp, 47.dp).visibilityTouch(vm, l), contentAlignment = Alignment.Center) {
-            CheckBox(l.visible && !l.soloedOut, if (selected || l.picked) Color.White else Pc.CheckFill)
+            CheckBox(l.visible && !l.soloedOut, if (selected || l.picked) Pc.SelectedRowInk else Pc.CheckFill)
         }
         Spacer(Modifier.width(8.dp))
     }
@@ -1298,7 +1298,7 @@ private fun BlendEditor(vm: CanvasViewModel, l: LayerInfo, open: Boolean) {
             if (index >= 0) list.scrollToItem(index)
         }
 
-        val highlight = Pc.RowSelected
+        val highlight = Pc.SelectedRow
         Box(
             Modifier.padding(top = 11.dp).fillMaxWidth().height(BlendListHeight)
                 .clip(RoundedCornerShape(12.dp)).background(Pc.LayerRow)
@@ -1341,7 +1341,7 @@ private fun BlendEditor(vm: CanvasViewModel, l: LayerInfo, open: Boolean) {
                             },
                         )
                         BlendLabel(
-                            m.name, m.label, Color.White, Color.White,
+                            m.name, m.label, Pc.SelectedRowInk, Pc.SelectedRowInk,
                             // (read out once, from the grey copy)
                             Modifier.clearAndSetSemantics { }.drawWithContent {
                                 val (top, bottom) = blendBandInRow(position, i, rowPx)

@@ -128,3 +128,9 @@
   > 继续我的 ProCraft 安卓改版项目，先读 https://github.com/softwyrm-blip/procraft/blob/main/HANDOFF.md ，再帮我看看最新构建和 Release 状态。我是小白，请中文一步步带我。
 - 新电脑准备：浏览器登录 GitHub；让 AI 帮装 gh CLI 并 `gh auth login`（授权后 `gh auth refresh -h github.com -s workflow`）。不需要原电脑的概念稿/补丁/gh.exe；只有 `signing/` 备份需要主人自己拷走保存。
 - 安装包始终在 Releases 页面下载；已装 `theme.5` 及之后的版本可直接覆盖安装。
+
+10. **主题小巧思 / 和谐度（后续）**
+   - `ThemeMotif.kt`（新文件）+ `GalleryScreen.kt` 根布局 `.themeMotifBackground()`：图库背景绘制主题专属淡纹样——BLOSSOM 五瓣小花、BLUEBELL 四角星芒+小圆环、MATCHA 茶叶（颜色取 `Pc.Accent`，透明度浅 0.13 / 深 0.11，150dp 稀疏网格，开销很小）。
+   - `Theme.kt` 新增 `fixed(dark, light)`（绕过 `themed()` 直接给手选色）、`SelectedRow` / `PickedRow` / `SelectedRowInk`（图层选中/多选行的柔和主题色 + 对应文字色，取代原来刺眼的纯强调色底 + 白字）。
+   - `LayersPanel.kt`：当前图层行用 `Pc.SelectedRow`、多选行用 `Pc.PickedRow`、文字/勾选/混合模式滚动带用 `Pc.SelectedRowInk`。
+   - 工具栏图标颜色主题化：`BarGlyph` / `ActionGlyph` / `SideGlyph` 用各主题的低饱和强调色（BLOSSOM 深 `#D9B6C0` 浅 `#8F5E6D`；BLUEBELL 深 `#A9C3E3` 浅 `#5E7CA3`；MATCHA 深 `#B4D0B8` 浅 `#5F8068`），`ColorRing` 也按主题（深 `#E3B6C3`/`#B2CBEA`/`#BBD5BE`，浅 `#C98A9B`/`#86A8D4`/`#7FA987`）。图标尺寸未改，保证可点性与清晰度。

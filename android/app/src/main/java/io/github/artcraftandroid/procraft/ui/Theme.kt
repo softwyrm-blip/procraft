@@ -98,6 +98,9 @@ object Pc {
     /** A colour for the interface as it is now: [dark], or [light] when the light interface is on, in the theme's colours. */
     fun pick(dark: Long, light: Long): Color = themed(if (this.light) light else dark)
 
+    /** [dark] or [light] as given, without the theme's neutral ramp or accent mapping (for colours picked by hand). */
+    private fun fixed(dark: Long, light: Long): Color = Color(if (this.light) light else dark)
+
     val Panel: Color get() = pick(0xF7262626, 0xF7E6E6E6)
     val Row: Color get() = pick(0xFF303030, 0xFFD8D8D8)
 
@@ -162,6 +165,27 @@ object Pc {
 
     val RowSelected: Color get() = tinted(Color(0xFF0076FD))
     val Accent: Color get() = tinted(Color(0xFF0076FD))
+
+    /** A selected layer's row: a soft tint of the theme instead of its full accent, with matching ink. */
+    val SelectedRow: Color get() = when (theme) {
+        PcTheme.BLOSSOM -> fixed(0xFF4A2E3D, 0xFFF6DCE4)
+        PcTheme.BLUEBELL -> fixed(0xFF2B4263, 0xFFD8E6F8)
+        PcTheme.MATCHA -> fixed(0xFF2C4433, 0xFFD9EAD4)
+    }
+
+    /** A picked (not current) layer's row: a little stronger than [SelectedRow]. */
+    val PickedRow: Color get() = when (theme) {
+        PcTheme.BLOSSOM -> fixed(0xFF5A3648, 0xFFEFCBD6)
+        PcTheme.BLUEBELL -> fixed(0xFF354F78, 0xFFC9DCF5)
+        PcTheme.MATCHA -> fixed(0xFF365540, 0xFFCDE4C8)
+    }
+
+    /** Text and glyphs on [SelectedRow] and [PickedRow]. */
+    val SelectedRowInk: Color get() = when (theme) {
+        PcTheme.BLOSSOM -> fixed(0xFFF8DDE6, 0xFF7A3C52)
+        PcTheme.BLUEBELL -> fixed(0xFFD6E6FB, 0xFF2F4E7C)
+        PcTheme.MATCHA -> fixed(0xFFD8EDD5, 0xFF2F5A40)
+    }
     val Text: Color get() = pick(0xFFFFFFFF, 0xFF222222)
     val TextDim: Color get() = pick(0x99FFFFFF, 0x99000000)
     val Disabled: Color get() = pick(0x4DFFFFFF, 0x4D000000)
@@ -178,11 +202,20 @@ object Pc {
         PcTheme.MATCHA -> Color(0xD9DCEAD6)
     } else themed(if (theme == PcTheme.MATCHA) 0xD91C1C1C else 0xE61C1C1C, asLight = false)
     val BarText: Color get() = pick(0xFFAAAAAA, 0xFF3B3B3B)
-    val BarGlyph: Color get() = pick(0xFFC7C7C7, 0xFF373737)
+    // the tools' glyphs: a muted tint of the theme's own accent, so the row reads as one family
+    val BarGlyph: Color get() = when (theme) {
+        PcTheme.BLOSSOM -> fixed(0xFFD9B6C0, 0xFF8F5E6D)
+        PcTheme.BLUEBELL -> fixed(0xFFA9C3E3, 0xFF5E7CA3)
+        PcTheme.MATCHA -> fixed(0xFFB4D0B8, 0xFF5F8068)
+    }
     val BarGlyphSelected: Color get() = tinted(Color(0xFF0076FD))
     val ActionDisc: Color get() = pick(0xFF141414, 0xFFEDEDED)
-    val ActionGlyph: Color get() = pick(0xFF969696, 0xFF646464)
-    val ColorRing: Color get() = pick(0xFF969696, 0xFF696969)
+    val ActionGlyph: Color get() = BarGlyph
+    val ColorRing: Color get() = when (theme) {
+        PcTheme.BLOSSOM -> fixed(0xFFE3B6C3, 0xFFC98A9B)
+        PcTheme.BLUEBELL -> fixed(0xFFB2CBEA, 0xFF86A8D4)
+        PcTheme.MATCHA -> fixed(0xFFBBD5BE, 0xFF7FA987)
+    }
     val BarHeight = 44.dp
     val BarMargin = 40.dp
     val BarButtonWidth = 44.dp
@@ -334,7 +367,7 @@ object Pc {
     val NotchMark = Color(0xB3808080)
     // the modify outline and undo and redo: light, the dark look's grey turned over (105 and
     // about 204 over the light bar)
-    val SideGlyph: Color get() = pick(0xFF969696, 0xFF696969)
+    val SideGlyph: Color get() = BarGlyph
     val SideGlyphDisabled: Color get() = pick(0x1AFFFFFF, 0x22000000)
     val SideBarWidth = 51.dp
     val SideBarHeight = 519.dp
