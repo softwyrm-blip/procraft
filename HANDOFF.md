@@ -130,7 +130,7 @@
 - 安装包始终在 Releases 页面下载；已装 `theme.5` 及之后的版本可直接覆盖安装。
 
 10. **主题小巧思 / 和谐度（后续）**
-   - `ThemeMotif.kt`（新文件）+ `GalleryScreen.kt` 根布局 `.themeMotifBackground()`：图库背景绘制主题专属淡纹样——BLOSSOM 五瓣小花、BLUEBELL 四角星芒+小圆环、MATCHA 茶叶（颜色取 `Pc.Accent`，透明度浅 0.13 / 深 0.11，150dp 稀疏网格，开销很小）。
+   - ~~`ThemeMotif.kt` + `GalleryScreen.kt` 图库背景纹样~~：用户反馈不好看，已移除图库壁纸（`themeMotifBackground`/`drawThemeMotif` 已删）；`ThemeMotif.kt` 现在只保留滑块与收藏图标用的绘制函数。
    - `Theme.kt` 新增 `fixed(dark, light)`（绕过 `themed()` 直接给手选色）、`SelectedRow` / `PickedRow` / `SelectedRowInk`（图层选中/多选行的柔和主题色 + 对应文字色，取代原来刺眼的纯强调色底 + 白字）。
    - `LayersPanel.kt`：当前图层行用 `Pc.SelectedRow`、多选行用 `Pc.PickedRow`、文字/勾选/混合模式滚动带用 `Pc.SelectedRowInk`。
    - 工具栏图标颜色主题化：`BarGlyph` / `ActionGlyph` / `SideGlyph` 用各主题的低饱和强调色（BLOSSOM 深 `#D9B6C0` 浅 `#8F5E6D`；BLUEBELL 深 `#A9C3E3` 浅 `#5E7CA3`；MATCHA 深 `#B4D0B8` 浅 `#5F8068`），`ColorRing` 也按主题（深 `#E3B6C3`/`#B2CBEA`/`#BBD5BE`，浅 `#C98A9B`/`#86A8D4`/`#7FA987`）。图标尺寸未改，保证可点性与清晰度。
