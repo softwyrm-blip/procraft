@@ -49,7 +49,9 @@ object Pc {
      * other colours that say something (danger red, and the like) stay as they are, and the greys
      * are laid on the theme's own ramp, from its ink to its paper, keeping their alpha.
      */
-    private fun themed(value: Long, asLight: Boolean = light): Color {
+    private fun themed(value: Long): Color = themed(value, light)
+
+    private fun themed(value: Long, asLight: Boolean): Color {
         val a = ((value ushr 24) and 0xFF).toInt()
         val r = ((value shr 16) and 0xFF).toInt()
         val g = ((value shr 8) and 0xFF).toInt()
