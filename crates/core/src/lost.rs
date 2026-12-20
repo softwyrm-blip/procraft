@@ -323,6 +323,7 @@ fn carry_over(st: &mut State, old: &mut State) {
     swap(&mut st.set_choices, &mut old.set_choices);
     swap(&mut st.recent_brushes, &mut old.recent_brushes);
     swap(&mut st.pinned_brushes, &mut old.pinned_brushes);
+    swap(&mut st.favorite_brushes, &mut old.favorite_brushes);
     swap(&mut st.quick_brushes, &mut old.quick_brushes);
     swap(&mut st.sliders, &mut old.sliders);
     swap(&mut st.strokes, &mut old.strokes);

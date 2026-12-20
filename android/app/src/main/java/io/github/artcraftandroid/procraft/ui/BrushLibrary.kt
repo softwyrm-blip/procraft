@@ -296,10 +296,8 @@ fun BrushLibrary(vm: CanvasViewModel, arrowX: Dp, modifier: Modifier = Modifier,
     // the brushes shown, and whether each is pinned in the Recent set
     val listed = when {
         recent -> vm.recentBrushes.mapNotNull { r -> sets.getOrNull(r.set.toInt())?.brushes?.getOrNull(r.index.toInt())?.let { it to r.pinned } }
-        favorites -> vm.favoriteBrushes.mapNotNull { key ->
-            val set = key.substringBefore(':').toIntOrNull() ?: return@mapNotNull null
-            val index = key.substringAfter(':').toIntOrNull() ?: return@mapNotNull null
-            sets.getOrNull(set)?.brushes?.getOrNull(index)?.let { it to false }
+        favorites -> vm.favoriteBrushes.mapNotNull { f ->
+            sets.getOrNull(f.set.toInt())?.brushes?.getOrNull(f.index.toInt())?.let { it to false }
         }
         else -> shown?.brushes.orEmpty().map { it to false }
     }

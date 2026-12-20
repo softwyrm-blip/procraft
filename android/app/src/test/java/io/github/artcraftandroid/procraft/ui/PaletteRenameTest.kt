@@ -82,8 +82,10 @@ class PaletteRenameTest {
     @Test
     fun bothViewsShareTheHeaderAndTranslateCompactAndCards() {
         val panel = File("src/main/java/io/github/artcraftandroid/procraft/ui/ColorPanel.kt").readText()
-        assertEquals(1, Regex("""PaletteHeader\(p\.name, i == vm\.defaultPalette, floating = true,""").findAll(panel).count())
-        assertEquals(1, Regex("""PaletteHeader\(p\.name, i == vm\.defaultPalette, floating = false,""").findAll(panel).count())
+        // the header shows the translated title, but renaming edits the palette's own name, so a
+        // translated title is never written back as the name
+        assertEquals(1, Regex("""PaletteHeader\(if \(renaming == i\) p\.name else paletteTitle\(p\.name\), i == vm\.defaultPalette, floating = true,""").findAll(panel).count())
+        assertEquals(1, Regex("""PaletteHeader\(if \(renaming == i\) p\.name else paletteTitle\(p\.name\), i == vm\.defaultPalette, floating = false,""").findAll(panel).count())
         assertTrue(panel.contains("""listOf(tr("Compact"), tr("Cards"))"""))
         assertTrue(panel.contains("val label = tr(key)"))
         assertFalse("no Cards left untranslated", panel.contains(""""Compact"), "Cards")"""))

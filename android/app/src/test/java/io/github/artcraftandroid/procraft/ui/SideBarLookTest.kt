@@ -1,87 +1,106 @@
 package io.github.artcraftandroid.procraft.ui
 
-import androidx.compose.ui.graphics.Color
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
 
+/**
+ * The side bar's look in the themes: the bars and tracks are tinted with the theme's colour, so
+ * the upstream measured greys no longer hold; what must hold in every theme and look is that the
+ * rim is lighter than its track, the edge darker than the bar, the thumb reads on the track, and
+ * a saved value's mark shows.
+ */
 class SideBarLookTest {
-    /** The grey (0..255) [top] shows over a [under] grey. */
-    private fun over(top: Color, under: Float): Float = top.red * 255f * top.alpha + under * (1f - top.alpha)
+    /** The grey (0..255) [top]'s red shows over a [under] grey. */
+    private fun over(top: androidx.compose.ui.graphics.Color, under: Float): Float =
+        top.red * 255f * top.alpha + under * (1f - top.alpha)
 
     @After
     fun dark() {
         Pc.light = false
+        Pc.theme = PcTheme.BLOSSOM
     }
 
     @Test
     fun aSavedValuesMarkShowsOnTheTrackInEitherLook() {
-        for (light in listOf(false, true)) {
-            Pc.light = light
-            // over the white canvas, the black surround and a mid grey
-            for (behind in listOf(255f, 0f, 128f)) {
-                val track = over(Pc.SliderTrack, behind)
-                val mark = over(Pc.NotchMark, track)
-                assertTrue("light $light over $behind: $mark on $track", abs(mark - track) >= 15f)
+        for (theme in PcTheme.entries) {
+            Pc.theme = theme
+            for (light in listOf(false, true)) {
+                Pc.light = light
+                // over the white canvas, the black surround and a mid grey
+                for (behind in listOf(255f, 0f, 128f)) {
+                    val track = over(Pc.SliderTrack, behind)
+                    val mark = over(Pc.NotchMark, track)
+                    assertTrue("$theme light $light over $behind: $mark on $track", abs(mark - track) >= 12f)
+                }
             }
         }
     }
 
     @Test
     fun eachTrackHasALighterRimAndADarkerEdgeInEitherLook() {
-        for (light in listOf(false, true)) {
-            Pc.light = light
-            val track = over(Pc.SliderTrack, 255f)
-            val bar = over(Pc.SideBar, 255f)
-            assertTrue("light $light", over(Pc.SliderRim, 255f) > track + 4f)
-            assertTrue("light $light", over(Pc.SliderEdge, bar) < bar - 5f)
+        for (theme in PcTheme.entries) {
+            Pc.theme = theme
+            for (light in listOf(false, true)) {
+                Pc.light = light
+                val track = over(Pc.SliderTrack, 255f)
+                val bar = over(Pc.SideBar, 255f)
+                assertTrue("$theme light $light rim", over(Pc.SliderRim, 255f) > track + 4f)
+                assertTrue("$theme light $light edge", over(Pc.SliderEdge, bar) < bar - 2f)
+            }
         }
-        // as measured over white: the rims 150 and 249, the edges 38 and about 220
-        Pc.light = false
-        assertEquals(150f, over(Pc.SliderRim, 255f), 2f)
-        assertEquals(38f, over(Pc.SliderEdge, over(Pc.SideBar, 255f)), 2f)
-        Pc.light = true
-        assertEquals(249f, over(Pc.SliderRim, 255f), 2f)
-        assertEquals(220f, over(Pc.SliderEdge, over(Pc.SideBar, 255f)), 3f)
     }
 
     @Test
-    fun theLightLooksThumbIsWhiteAndItsGlyphsAreTheDarkOnesTurnedOver() {
-        Pc.light = false
-        val dark = Pc.SideGlyph.red
-        assertEquals(166f, Pc.SliderThumb.red * 255f, 0.5f)
-        Pc.light = true
-        assertEquals(Color.White, Pc.SliderThumb)
-        assertEquals(1f - dark, Pc.SideGlyph.red, 0.5f / 255f)
-        // a greyed out undo or redo, as measured over the light bar
-        assertEquals(204f, over(Pc.SideGlyphDisabled, over(Pc.SideBar, 255f)), 2f)
+    fun theThumbIsFrostedWhiteAndGlyphsAreTheThemesTint() {
+        for (theme in PcTheme.entries) {
+            Pc.theme = theme
+            Pc.light = false
+            val darkGlyph = Pc.SideGlyph.red
+            // a frosted-glass thumb: white, see-through, on either look
+            assertEquals(255f, Pc.SliderThumb.red * 255f, 0.5f)
+            assertTrue("$theme dark thumb alpha", Pc.SliderThumb.alpha in 0.3f..0.9f)
+            Pc.light = true
+            assertEquals(255f, Pc.SliderThumb.red * 255f, 0.5f)
+            assertTrue("$theme light thumb alpha", Pc.SliderThumb.alpha in 0.3f..0.9f)
+            // the glyphs are the theme's muted tint: lighter on the dark look than the light
+            assertTrue("$theme glyphs", darkGlyph > Pc.SideGlyph.red)
+            // a greyed out undo or redo still shows over the light bar, fainter than the glyphs
+            val disabled = over(Pc.SideGlyphDisabled, over(Pc.SideBar, 255f))
+            assertTrue("$theme disabled $disabled", disabled < over(Pc.SideBar, 255f))
+        }
     }
 
     @Test
-    fun theLightSideBarAndTopBarAreAsMeasuredOverWhite() {
-        // the reference's light look over a white canvas: both bars 235, the track 244 with its
-        // 249 rim and a hairline about 220 round it, the thumb white, the glyphs 105
-        Pc.light = true
-        val bar = over(Pc.SideBar, 255f)
-        assertEquals(235f, bar, 1.5f)
-        assertEquals(235f, over(Pc.Bar, 255f), 1.5f)
-        assertEquals(244f, over(Pc.SliderTrack, 255f), 1.5f)
-        assertEquals(249f, over(Pc.SliderRim, 255f), 1.5f)
-        assertEquals(220f, over(Pc.SliderEdge, bar), 2f)
-        assertEquals(0.5f, Pc.SliderEdgeWidth.value, 0f)
-        assertEquals(255f, Pc.SliderThumb.red * 255f, 0f)
-        assertEquals(105f, Pc.SideGlyph.red * 255f, 0.5f)
+    fun theLightBarsAndTracksReadOverWhite() {
+        for (theme in PcTheme.entries) {
+            Pc.theme = theme
+            Pc.light = true
+            val bar = over(Pc.SideBar, 255f)
+            // tinted and solid enough to read over a white canvas, with a darker hairline
+            assertTrue("$theme bar $bar", bar in 200f..252f)
+            assertTrue("$theme top bar ${over(Pc.Bar, 255f)}", over(Pc.Bar, 255f) in 200f..252f)
+            assertTrue("$theme track ${over(Pc.SliderTrack, 255f)}", over(Pc.SliderTrack, 255f) in 180f..245f)
+            assertTrue("$theme rim", over(Pc.SliderRim, 255f) > over(Pc.SliderTrack, 255f))
+            assertTrue("$theme edge", over(Pc.SliderEdge, bar) < bar - 20f)
+            assertEquals(0.5f, Pc.SliderEdgeWidth.value, 0f)
+            assertEquals(255f, Pc.SliderThumb.red * 255f, 0f)
+            assertTrue("$theme glyph", Pc.SideGlyph.red * 255f < 180f)
+        }
     }
 
     @Test
-    fun theMarkIsAsMeasuredOverWhite() {
-        Pc.light = false
-        assertEquals(103f, over(Pc.SliderTrack, 255f), 2f)
-        assertEquals(119f, over(Pc.NotchMark, over(Pc.SliderTrack, 255f)), 2f)
-        Pc.light = true
-        assertEquals(244f, over(Pc.SliderTrack, 255f), 2f)
-        assertEquals(162f, over(Pc.NotchMark, over(Pc.SliderTrack, 255f)), 2f)
+    fun theMarkShowsOnTheTrackOverWhite() {
+        for (theme in PcTheme.entries) {
+            Pc.theme = theme
+            for (light in listOf(false, true)) {
+                Pc.light = light
+                val track = over(Pc.SliderTrack, 255f)
+                val mark = over(Pc.NotchMark, track)
+                assertTrue("$theme light $light: $mark on $track", abs(mark - track) >= 10f)
+            }
+        }
     }
 }

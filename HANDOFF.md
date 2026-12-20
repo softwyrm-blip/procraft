@@ -200,8 +200,19 @@
      - `shownSetState` 初始化只接受 `RECENT_SET`/`FAVORITES_SET` 两个负值，异常负值按 0 处理。
      - 工作流头部注释补齐四主题与签名 fail-closed 说明。
    - 审查发现但**本轮未修**（按重要性）：
-     - **笔刷收藏位置键不重映射**（最重要）：收藏存 `"set:index"`，移动笔刷组、在组顶新建笔刷、删除笔刷/组、复制组、切换笔刷库时都不更新收藏键。后果不只是「失效被忽略」，多数情况下位置上仍有笔刷，收藏会悄悄变成另一支笔刷，删掉的键还会在新笔刷占位时「复活」。短期应在上述操作里同步重映射/清理收藏键；长期改存稳定 id（需动 Rust 核心）。
+     - **笔刷收藏位置键不重映射**（最重要）：收藏存 `"set:index"`，移动笔刷组、在组顶新建笔刷、删除笔刷/组、复制组、切换笔刷库时都不更新收藏键。后果不只是「失效被忽略」，多数情况下位置上仍有笔刷，收藏会悄悄变成另一支笔刷，删掉的键还会在新笔刷占位时「复活」。已于同日按核心层方案修复，见第 20 节。
      - **定时同步推不动上游的工作流文件**：周一合并用默认 `GITHUB_TOKEN`（只有 `contents: write`），GitHub 不允许它改 `.github/workflows/`，上游改了工作流时自动同步推送会失败，且 token 推送不触发 CI。要么配带 `workflow` scope 的 PAT secret，要么接受上游改工作流时人工合并（Muse 每周一复查时会处理）。
      - **版本号 rev 每 98 次构建回绕**：`rev = (run-1) % 98 + 1`，run 99 时同上游版本回到 theme.1、versionCode 变小无法覆盖更新。run 27 起还有约 72 次余量，run 到 90 前定新方案（如 rev 到顶时人为抬 patch 位）。
      - 下载对话框无法取消、无断点续传；`apkMatches` 在主线程解析大 APK；下载后 cache 不清理。收藏为空时无空状态提示；Bluebell 收藏图标小圆环被裁；更新检查失败会把英文 exception message 弹给用户。`dtolnay/rust-toolchain@master` 为浮动引用、顶层 `contents: write` 权限偏大，可做供应链加固。
    - 验证：`theme_contrast.py` 92 项 0 failed；`check_i18n.py --catalog --complete` zh-Hans 无缺失；Kotlin/工作流改动靠本次触发的 CI 构建验证（结果见 Release 与 Actions）。
+
+20. **笔刷收藏搬进 Rust 核心（2026-12-20 晚，Muse，主人批准）**
+   - 背景：第 19 节审查发现收藏存 Kotlin 侧全局 `interfacePrefs` 的 `"set:index"` 字符串，漏掉全部布局重映射、还会串到别的笔刷库。主人批准按核心层方案修（不做 Kotlin 逐操作补丁，也不给笔刷加稳定 id——改动面与上游冲突面都太大）。
+   - 核心（`crates/core`）：`State.favorite_brushes: Vec<(usize, usize)>`（收藏顺序）；`move_brush_refs` 把收藏与 Recent/Pinned 一起重映射、去重、过滤不存在的位置，一次覆盖新建/复制/删除/拖拽/合并/拆分/导入/组移动删除/插件组等全部布局变化；`delete_brush` 显式剔除被删笔刷的收藏（否则映射会把星给移到它位置的笔刷）；`SavedChoices` 新增 `favorites` 字段（`#[serde(default)]`，旧 choices 文件照常加载），`choices_saved`/`load_brush_choices` 同步读写（加载校验位置存在、去重）；choices 每库一份，库隔离自动成立，复制库会继承收藏；`reset_brush_choices` 清空；`lost.rs` 状态交换带上收藏。
+   - 插件组 park/unpark：`ParkedSets` 新增 `favorites`（收藏顺序、组内偏移、笔刷位置，`#[serde(default)]` 兼容旧文件），插件开关关闭隐藏组时收藏随组保存、恢复时按原顺序附近重新星上，不再永久丢失。
+   - API（UniFFI，照 `pin_recent_brush` 风格）：`favorite_brushes() -> Vec<BrushInfo>`、`set_favorite_brush(set, index, favorite) -> bool`。
+   - Kotlin：`favoriteBrushes` 改为 `List<BrushInfo>`，从核心读（启动、`libraryChanged`、语言切换、打开收藏页时刷新）；`toggleBrushFavorite` 调核心后 `keepChoices`；`BrushLibrary.kt` 收藏页按核心给的位置解析。
+   - 旧数据迁移（`CanvasViewModel.migrateFavoriteBrushes`，库加载后）：核心收藏为空且旧 `brush_favorites` 非空时，按原顺序把有效位置导入当前库，先 `keepBrushChoices` 落盘成功才置 `brush_favorites_migrated` 标记（失败下次重试；置标记后永不重复导入，用户取消全部收藏也不会复活）；旧字符串保留作备份，不再读取。**两个无法挽回的 caveat**：(a) 旧键若已因之前的移动指错，迁移保留的是「现在显示的收藏」，不是最初收藏的那支；(b) 若收藏是在另一个库里标的，会记到首次启动打开的库名下。**主人更新后请检查一遍收藏页。**
+   - 测试：`brush_library.rs` 新增 `favorites` 测试模块（新建置顶、复制、删上方笔刷、删收藏本身不复活、移动组、删组、合并两个收藏只剩一条、choices 往返/旧格式加载/损坏条目过滤），随机健全性测试加入随机收藏/取消并断言位置有效、无重复。
+   - 分工确认（主人 2026-12-20 决定）：仓库自带的每周一凌晨自动合并构建**保留作兜底**，Muse 每周一上午复查、处理冲突/失败并汇报；不要因为有了 Muse 就删掉仓库周检，也不要再加第三套定时。
+   - 笔压/笔刷引擎行为未改动；笔刷专名仍不翻译。另：`simplified_chinese.rs` 在 main 上已过不了 `cargo fmt --check`（与本轮无关的既有问题），本分支顺手用 cargo fmt 格式化了该文件（只改排版，不改译文），CI 的 Rust job 才能跑下去。同样既有的：Android 单元测试里 6 个上游「实测颜色」断言（SideBarLookTest/ModesInkTest）与四主题色值不符、PaletteRenameTest 的源码正则与汉化标题不符，main 上 CI 本来就是红的；本分支把它们改成四主题×明暗都成立的关系断言（对比度/明暗顺序），PaletteRename 正则同步为「显示译名、编辑原名」。

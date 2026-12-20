@@ -2460,8 +2460,8 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
     /** The Recent set: the pinned brushes, then those last painted with, the latest first. */
     var recentBrushes by mutableStateOf<List<RecentBrush>>(emptyList())
         private set
-    /** The brushes starred as favourites, as "set:index" in the order starred, kept with the interface settings. */
-    var favoriteBrushes by mutableStateOf(interfacePrefs.getString(BRUSH_FAVORITES, "").orEmpty().split(',').filter { it.isNotEmpty() })
+    /** The brushes starred as favourites, in the order starred, as the core keeps them with the library. */
+    var favoriteBrushes by mutableStateOf<List<BrushInfo>>(emptyList())
         private set
     /** A brush found from the Recent set ("set-index"), which its own set scrolls to. */
     var foundBrush by mutableStateOf<String?>(null)
@@ -2826,6 +2826,7 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
         readLibraries()
         currentBrush = s.currentBrush()
         recentBrushes = s.recentBrushes()
+        favoriteBrushes = s.favoriteBrushes()
     }
 
     // Android can keep this model when changing the activity's language.
@@ -4902,6 +4903,30 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
         // the library as kept, with what shipped since joining it, and the brushes in use as left;
         // else edits kept by versions before the library was
         if (!s.openBrushes(brushesDir.path)) brushPrefs.getString(BRUSH_CHANGES, null)?.let { s.applyBrushChanges(it) }
+        migrateFavoriteBrushes(s)
+    }
+
+    /**
+     * Favourites were kept with the interface settings, as "set:index" places in whatever library
+     * was in use; the core keeps them with each library now, following their brushes as the library
+     * changes. The old list is brought into the library in use once (places it no longer has left
+     * out), then left as a backup, never read again.
+     */
+    private fun migrateFavoriteBrushes(s: CanvasSession) {
+        if (interfacePrefs.getBoolean(BRUSH_FAVORITES_MIGRATED, false)) return
+        val old = interfacePrefs.getString(BRUSH_FAVORITES, "").orEmpty().split(',').filter { it.isNotEmpty() }
+        var brought = false
+        if (old.isNotEmpty() && s.favoriteBrushes().isEmpty()) {
+            for (key in old) {
+                val set = key.substringBefore(':').toUIntOrNull() ?: continue
+                val index = key.substringAfter(':').toUIntOrNull() ?: continue
+                brought = s.setFavoriteBrush(set, index, true) || brought
+            }
+        }
+        // kept with the library before the old list is let go of, so a failure tries again next time
+        if (!brought || s.keepBrushChoices(brushesDir.path)) {
+            interfacePrefs.edit().putBoolean(BRUSH_FAVORITES_MIGRATED, true).apply()
+        }
     }
 
     private fun start(s: CanvasSession, dir: File, brushesLoaded: Boolean = false) {
@@ -4979,6 +5004,7 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
         brushSets = s.brushLibrary()
         readLibraries()
         currentBrush = s.currentBrush()
+        favoriteBrushes = s.favoriteBrushes()
         screen = Screen.CANVAS
         // with the canvas shown (before, the sound had no canvas to follow and stayed off until
         // the plugins next changed)
@@ -6043,20 +6069,24 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         // the Favourites set is only a view of brushes starred in other sets: nothing to choose
-        if (index == FAVORITES_SET) return
+        if (index == FAVORITES_SET) {
+            favoriteBrushes = session?.favoriteBrushes().orEmpty()
+            return
+        }
         // the set's last chosen brush becomes the current one, as choosing it again would: the
         // brush it shows highlighted is the one that paints
         session?.brushSetChoice(index.toUInt())?.let { chooseBrush(it) }
     }
 
     /** Whether [b] is starred as a favourite. */
-    fun isBrushFavorite(b: BrushInfo): Boolean = "${b.set.toInt()}:${b.index.toInt()}" in favoriteBrushes
+    fun isBrushFavorite(b: BrushInfo): Boolean = favoriteBrushes.any { it.set == b.set && it.index == b.index }
 
     /** Stars [b] as a favourite (shown in the Favourites set), or takes the star away. */
-    fun toggleBrushFavorite(b: BrushInfo) {
-        val key = "${b.set.toInt()}:${b.index.toInt()}"
-        favoriteBrushes = if (key in favoriteBrushes) favoriteBrushes - key else favoriteBrushes + key
-        interfacePrefs.edit().putString(BRUSH_FAVORITES, favoriteBrushes.joinToString(",")).apply()
+    fun toggleBrushFavorite(b: BrushInfo) = whenCanvasFree {
+        val s = session ?: return@whenCanvasFree
+        if (!s.setFavoriteBrush(b.set, b.index, !isBrushFavorite(b))) return@whenCanvasFree
+        favoriteBrushes = s.favoriteBrushes()
+        keepChoices(s)
     }
 
     // ---- time-lapse ----
@@ -7291,6 +7321,7 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
         currentBrush = s.currentBrush()
         if (shownSet >= 0) shownSet = shownSet.coerceIn(0, (brushSets.size - 1).coerceAtLeast(0))
         recentBrushes = s.recentBrushes()
+        favoriteBrushes = s.favoriteBrushes()
         readSliders()
         letGoOfPreviews()
         kept?.forEach { (made, look) -> keepPreview(made.first, made.second, made.third, look) }
@@ -11729,6 +11760,7 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
         const val LIGHT_INTERFACE = "light_interface"
         const val THEME = "theme"
         const val BRUSH_FAVORITES = "brush_favorites"
+        const val BRUSH_FAVORITES_MIGRATED = "brush_favorites_migrated"
         const val BRUSH_SHOWN_SET = "brush_shown_set"
         const val BRUSH_CURSOR = "brush_cursor"
         const val CURSOR_SHOWS = "cursor_shows"
