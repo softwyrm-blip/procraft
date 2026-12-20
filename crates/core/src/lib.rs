@@ -66,8 +66,12 @@ mod crop_edit;
 mod cursor_edge;
 mod cursor_turn;
 mod device;
+#[cfg(test)]
+mod display_share_tests;
 mod documents;
 mod drawn_previews;
+#[cfg(test)]
+mod every_build_tests;
 mod export_run;
 #[cfg(test)]
 mod export_run_tests;
@@ -208,6 +212,8 @@ mod scene3d;
 #[cfg(test)]
 mod select_finger_tests;
 mod selection;
+#[cfg(test)]
+mod shape_drag_start_tests;
 mod sharp;
 mod side_bar;
 mod side_slider;
@@ -241,6 +247,7 @@ mod timelapse;
 mod touch;
 #[cfg(test)]
 mod touch_gpu_tests;
+mod touch_ring;
 mod trail;
 #[cfg(test)]
 mod trail_tests;
@@ -1278,6 +1285,9 @@ pub(crate) struct State {
     /// Its input as the stroke took it, for a shape to go back to.
     drawn_samples: Vec<Sample>,
     shape: Option<Box<quickshape::ShapeEdit>>,
+    /// A smaller canvas a heavy shape's stroke is laid on while it is dragged, made ahead or kept
+    /// from the last drag (see `quickshape/provisional.rs`).
+    shape_aside: Option<Box<quickshape::provisional::ShapeAside>>,
     /// The open stroke as it began, and the last stroke kept, for QuickShape afterwards.
     began: Option<Box<quickshape::LastStroke>>,
     last_stroke: Option<Box<quickshape::LastStroke>>,
@@ -1322,6 +1332,7 @@ impl State {
         if let Some(canvas) = self.canvas.as_mut() {
             canvas.let_go_of_spares();
         }
+        self.shape_aside = None;
         self.preview = None;
         if let Some(gpu) = self.gpu.as_ref() {
             gpu.let_go_of_kept_buffers();
@@ -2830,6 +2841,8 @@ impl Shared {
             held::place(at),
             self.holder.said()
         );
+        // with the touches' last presses and lifts (see `touch_ring.rs`)
+        touch_ring::write("as a call waited long for the canvas");
         let started = std::time::Instant::now();
         let guard = self.state.lock();
         log::warn!(
@@ -3671,6 +3684,7 @@ impl CanvasSession {
             drawn_samples: Vec::new(),
             drawn_at: 0.0,
             shape: None,
+            shape_aside: None,
             began: None,
             last_stroke: None,
             kept_shape: None,
@@ -3859,12 +3873,16 @@ impl CanvasSession {
     /// A stroke starts: `samples` are its first input.
     pub fn stroke_begin(&self, pointer: PointerKind, samples: Vec<PenSample>) {
         log_notes::ink_arrived();
-        let arrived = std::time::Instant::now();
+        let arrived = stroke_lag::now();
         self.brush_pictures_ahead(pointer);
         let mut guard = self.shared.lock();
-        let n = samples.len();
+        let times: Vec<f64> = samples.iter().map(|s| s.time_ms).collect();
+        // (the GPU's passes timed from here on are the stroke's, see `stroke_lag::tell_passes`)
+        if let Some(canvas) = guard.canvas.as_mut() {
+            let _ = canvas.take_pass_times();
+        }
         self.stroke_begin_held(&mut guard, pointer, samples);
-        self.shared.watch_lag(&guard, n, arrived);
+        self.shared.watch_lag(&guard, &times, arrived);
         // version 2 plugins subscribed are told, once the canvas is let go
         let told = guard.v2_listener(true, plugin_host::PluginEvent::StrokeStart);
         let tool = guard.tool;
@@ -3885,7 +3903,7 @@ impl CanvasSession {
     /// behind it (see [`Shared::pen_waits_for_frames`]).
     pub fn stroke_add(&self, samples: Vec<PenSample>) {
         log_notes::ink_arrived();
-        self.shared.stroke_lag.lock().arrived(samples.len(), std::time::Instant::now());
+        self.shared.lag_arrived(&samples);
         if self.shared.pen_waits_for_frames() {
             self.shared.queue_input(samples, false);
             return;
@@ -3933,7 +3951,7 @@ impl CanvasSession {
     /// the brush (`at`, window pixels) for a clone source following it.
     pub(crate) fn stroke_move_for_frames(&self, at: (f32, f32), samples: Vec<PenSample>) {
         log_notes::ink_arrived();
-        self.shared.stroke_lag.lock().arrived(samples.len(), std::time::Instant::now());
+        self.shared.lag_arrived(&samples);
         self.shared.queue(samples, false, Some(at));
     }
 
@@ -4155,6 +4173,10 @@ impl CanvasSession {
             Some(shown) => st.begin_fill(shown, &builder, &canvas_samples, style.opacity),
             None => st.filling = None,
         }
+        // how far across its second is on the canvas, as its stamps are made (a brush engine's isn't
+        // known)
+        let scale = st.brush_scale();
+        let second_across = second.as_ref().filter(|_| laid.is_none()).map(|(_, _, across)| across * scale);
         let Some(canvas) = st.canvas.as_mut() else { return };
         let (style, second) = match laid {
             Some(laid) => laid,
@@ -4165,6 +4187,9 @@ impl CanvasSession {
             None => canvas.begin_stroke(current, style),
         }
         canvas.brush_across(diameter);
+        if let Some(across) = second_across {
+            canvas.second_across(across);
+        }
         // paint laid in place lays its stamps for good as they come: those its start taper changes
         // are laid once they no longer change, so that its end lays again only what that changes
         if style.paints_in_place() && !canvas.shows_tip() && !canvas.is_pencil() {
@@ -4231,34 +4256,72 @@ impl CanvasSession {
             return true;
         }
         log_notes::ink_arrived();
-        self.shared.stroke_lag.lock().arrived(samples.len(), std::time::Instant::now());
+        self.shared.lag_arrived(&samples);
+        self.shared.stroke_lag.lock().lifting(std::time::Instant::now());
         self.shared.queue_end(samples);
         false
     }
 }
 
 impl Shared {
-    /// [`CanvasSession::stroke_end_held`]; the stroke's line of the log, with its lag (see
-    /// `stroke_lag.rs`).
+    /// [`CanvasSession::stroke_end_held`]; how far the stroke is laid as it lifts noted, for its line
+    /// of the log, with its lag, once it is all laid (see `stroke_lag.rs`).
     fn end_stroke_held(&self, st: &mut State, samples: Vec<PenSample>) -> bool {
+        // (what waits as the lift comes: its end adds the last stamps, or lays it again)
+        let before = st.canvas.as_ref().map(|c| {
+            let queued = c.stroke_left(None).unwrap_or_default().queued;
+            (c.strokes_ended(), queued.iter().sum(), c.stroke_given().iter().sum())
+        });
         let told = self.end_stroke_now(st, samples);
-        if let Some(line) = self.stroke_lag.lock().ended(std::time::Instant::now()) {
-            stroke_lag::tell(line);
+        let lifted = st.canvas.as_ref().zip(before).map(|(c, (ended, queued, given_then))| {
+            let number = Some(c.strokes_ended()).filter(|n| *n > ended);
+            let again = number.and_then(|n| c.stroke_left(Some(n))).is_some_and(|left| left.again);
+            stroke_lag::Lifted { number, given: c.stroke_given(), queued: (queued, given_then), again }
+        });
+        let oldest = self.stroke_lag.lock().lifted(std::time::Instant::now(), lifted.unwrap_or_default());
+        if let Some(oldest) = oldest {
+            self.tell_strokes(vec![oldest], st);
         }
         told
     }
 
-    /// Watches the lag of the stroke `st` began with its first `n` samples, which arrived at
-    /// `arrived`: a stroke of a brush's (painting, erasing or smudging) that lays stamps.
-    fn watch_lag(&self, st: &State, n: usize, arrived: std::time::Instant) {
+    /// Logs the lines of strokes `ended` (see `stroke_lag.rs`), and where the GPU's time at them
+    /// went.
+    fn tell_strokes(&self, ended: Vec<stroke_lag::Ended>, st: &mut State) {
+        if ended.is_empty() {
+            return;
+        }
+        for ended in ended {
+            stroke_lag::tell(ended.line);
+            // the touches' last presses and lifts after a stroke that lagged, once the canvas is
+            // let go (see `touch_ring.rs`)
+            if ended.lagged {
+                touch_ring::want("after a stroke that lagged");
+            }
+        }
+        if let Some(passes) = st.canvas.as_mut().and_then(|c| c.take_pass_times()) {
+            stroke_lag::tell_passes(&passes);
+        }
+    }
+
+    /// Watches the lag of the stroke `st` began with its first samples (timed `times` on the event
+    /// clock), which arrived as `arrived` says: a stroke of a brush's (painting, erasing or
+    /// smudging) that lays stamps.
+    fn watch_lag(&self, st: &State, times: &[f64], arrived: (std::time::Instant, Option<f64>)) {
         let mut lag = self.stroke_lag.lock();
         if st.stroke.is_some() && matches!(st.tool, ToolKind::Paint | ToolKind::Erase | ToolKind::Smudge) {
             // (its brush as its own tool has it, and how it lays its paint)
             let note = log_notes::stroke_note(st).unwrap_or_else(|| log_notes::BrushNote::of(st, None).to_string());
-            lag.began(note, n, arrived);
+            lag.began(note, times.iter().copied(), arrived.0, arrived.1);
         } else {
             lag.off();
         }
+    }
+
+    /// `samples` for the stroke arrived now (see `stroke_lag.rs`).
+    fn lag_arrived(&self, samples: &[PenSample]) {
+        let (at, at_ms) = stroke_lag::now();
+        self.stroke_lag.lock().arrived(samples.iter().map(|s| s.time_ms), at, at_ms);
     }
 
     fn end_stroke_now(&self, st: &mut State, samples: Vec<PenSample>) -> bool {
@@ -4451,7 +4514,7 @@ impl CanvasSession {
     /// The stroke ends (the pen or finger lifted) after `samples`.
     pub fn stroke_end(&self, samples: Vec<PenSample>) {
         log_notes::ink_arrived();
-        self.shared.stroke_lag.lock().arrived(samples.len(), std::time::Instant::now());
+        self.shared.lag_arrived(&samples);
         let mut guard = self.shared.lock();
         let told = self.stroke_end_held(&mut guard, samples);
         drop(guard);
@@ -4903,6 +4966,7 @@ impl CanvasSession {
             let mut st = self.shared.lock();
             st.closed = true;
             st.canvas = None;
+            st.shape_aside = None;
             st.pending_pixels.clear();
             st.scene = None;
             // and the canvas the brushes' sample strokes are drawn on, and the pictures they drew

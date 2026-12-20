@@ -31,7 +31,9 @@ pub(crate) mod plugin_picture;
 mod provisional;
 mod rewind;
 mod rule_check;
+mod rule_ways_check;
 mod second_marks;
+mod second_waits;
 mod smudge;
 mod store;
 pub(crate) mod window_check;
@@ -43,8 +45,11 @@ pub use display_check::DisplayCheck;
 pub use outside::OutsideTransform;
 #[cfg(all(test, not(target_vendor = "apple")))]
 pub(crate) use outside::outside_transform_source;
+pub use provisional::ProvisionalRoom;
 pub(crate) use rule_check::RuleCheck;
 pub use rule_check::RuleFault;
+pub(crate) use rule_ways_check::rule_ways_right;
+pub use second_waits::{SecondWaited, WaitsFault};
 pub use store::{LayerStore, STORE_LIT};
 pub(crate) use window_check::WindowCheck;
 pub use window_check::{WindowFault, WindowStep, Windows};
@@ -1323,6 +1328,35 @@ mod stamp_parts_tests {
             .collect()
     }
 
+    /// The parts a pass lays of stamps by their rule, out to the canvas's tiles, hold what they were
+    /// given and never meet, wherever a line begins: a pass writes the whole of its tiles, so two
+    /// parts over one would lay its stamps twice.
+    #[test]
+    fn parts_out_to_the_rule_s_tiles_never_meet() {
+        let mut found = 0;
+        for (full, radius) in [(IRect::from_size(4096, 4096), 20.0), (IRect::from_size(3001, 2905), 47.0)] {
+            for at in 0..48 {
+                let from = (240.0 + at as f32 * 1.7, 230.0 + at as f32);
+                for to in [(2790.0, 2700.0), (2500.0, 980.0), (900.0, 2850.0)] {
+                    let line = dabs(from, to, 900, radius);
+                    let Some(parts) = stamp_parts(line.iter().copied(), full) else { continue };
+                    found += 1;
+                    let tiles: Vec<IRect> = parts.iter().map(|p| on_rule_tiles(*p, full)).collect();
+                    let whole = |v: i32, edge: i32| v == edge || v % RULE_TILE as i32 == 0;
+                    for (i, (part, tiled)) in parts.iter().zip(&tiles).enumerate() {
+                        assert_eq!(part.intersect(*tiled), *part, "{tiled:?} of {part:?}");
+                        assert!(whole(tiled.x0, full.x0) && whole(tiled.y0, full.y0), "{tiled:?}");
+                        assert!(whole(tiled.x1, full.x1) && whole(tiled.y1, full.y1), "{tiled:?}");
+                        let meets = tiles.iter().skip(i + 1).find(|other| !other.intersect(*tiled).is_empty());
+                        assert_eq!(meets, None, "{tiled:?}, a line from {from:?} to {to:?}");
+                    }
+                }
+            }
+        }
+        assert!(found > 150, "{found} lines in parts");
+        assert_eq!(on_rule_tiles(IRect::EMPTY, IRect::from_size(100, 100)), IRect::EMPTY);
+    }
+
     #[test]
     fn a_long_slanting_line_is_shown_again_in_a_strip_along_it_holding_every_dab() {
         // (on a canvas a whole number of squares a side, and one not, the line running off it)
@@ -1454,14 +1488,16 @@ fn kept_up_after(kept: u64, work: u64, ms: f64, done: bool, busy: bool) -> u64 {
 }
 
 /// The work of the paint laid in place, and of the stamps laid in a stroke's textures, among
-/// `ops` (see [`stamp_work`]): as a render paces each.
-fn paced_work(ops: &[Op], full: IRect) -> (u64, u64) {
+/// `ops` (see [`stamp_work`]): as a render paces each. Of a dual brush's second, the share `waits` of
+/// it that is laid where it waits for its stroke (see `second_waits.rs`), as lately seen.
+fn paced_work(ops: &[Op], full: IRect, waits: f64) -> (u64, u64) {
     ops.iter().fold((0, 0), |(in_place, dry), op| match op {
         Op::Stamps { instances, style, second: false, pencil: false, .. } if style.in_place() => {
             (in_place.saturating_add(stamps_work(instances, full, true)), dry)
         }
         Op::Stamps { instances, style, second, .. } if !style.in_place() || *second => {
-            (in_place, dry.saturating_add(stamps_work(instances, full, false)))
+            let share = if *second { waits } else { 1.0 };
+            (in_place, dry.saturating_add((stamps_work(instances, full, false) as f64 * share) as u64))
         }
         _ => (in_place, dry),
     })
@@ -1485,6 +1521,30 @@ fn capped_alpha(style: &StrokeStyle, capped: bool, s: &Stamp, per_pixel: bool) -
 /// time (see [`Canvas::lay_by_rule`]), and of each of its tiles (as the shader takes them).
 const RULE_PART: u32 = 1024;
 const RULE_TILE: u32 = 16;
+
+/// `rect` out to the canvas's tiles ([`RULE_TILE`]), on a canvas `full`: what a pass laying stamps by
+/// their rule is given to lay. It goes over whole tiles, from the corner of what it is given, and laid
+/// in place (see [`crate::RuleOut::InPlace`]) writes all of them. Given the rows of a long line's
+/// stamps up to where the next part of it began (see [`stamp_parts`]), not a whole number of tiles,
+/// its last tiles reached up to 15 rows into that part, and the stamps there were laid twice: a held
+/// line darker by up to 42 levels along its edges there, a soft glaze all across. (Written into a
+/// buffer or a texture, only what it was given was copied into the stroke.) So each tile is also
+/// written whole or not at all, as a carried part's full floats must be. Parts of [`stamp_parts`]
+/// stay apart: their squares are whole numbers of tiles, with a square none reaches between two in
+/// a row.
+fn on_rule_tiles(rect: IRect, full: IRect) -> IRect {
+    if rect.is_empty() {
+        return rect;
+    }
+    let tile = RULE_TILE as i32;
+    let out = IRect {
+        x0: rect.x0.div_euclid(tile) * tile,
+        y0: rect.y0.div_euclid(tile) * tile,
+        x1: (rect.x1 + tile - 1).div_euclid(tile) * tile,
+        y1: (rect.y1 + tile - 1).div_euclid(tile) * tile,
+    };
+    out.intersect(full)
+}
 
 /// The rule a stroke's stamps take pixel by pixel, as the rule shader numbers it, where drawing
 /// them "over" or keeping the strongest can't follow it: building up gradually (1), or towards
@@ -1579,6 +1639,8 @@ struct RuleBinds {
 enum RulePartOut {
     Buffer(wgpu::Buffer),
     Images(wgpu::TextureView, Option<wgpu::TextureView>),
+    /// The stroke itself, and a carried part's full floats (see [`crate::RuleOut::InPlace`]).
+    InPlace,
 }
 
 /// Where the rule passes write a part on a GPU they write storage textures on (see
@@ -1627,6 +1689,10 @@ const WET_PASSES_MADE: u64 = 4;
 const WET_PASSES_AT_ONCE: u64 = 2 * (WORK_AT_ONCE / IN_PLACE_STAMP_WORK);
 const SMUDGE_SLOTS_AT_ONCE: u64 = 4 * (WORK_AT_ONCE / IN_PLACE_STAMP_WORK);
 
+/// The most lots of stamps a pass lays (see [`RuleLaid`]): its list counts each lot's stamps on each
+/// of its tiles.
+const RULE_LOTS_MOST: usize = 32;
+
 /// The most words a list of the rule's tiles holds (8 MB): a part of the canvas whose list would
 /// hold more is laid in smaller parts (see [`rule_lists`]). A sample stroke of thousands of big
 /// stamps took hundreds of MB in one, past what a phone could make.
@@ -1647,18 +1713,202 @@ fn rule_list_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
     })
 }
 
-/// The lists of the rule's tiles (see [`rule_tiles`]) for part `rect` of the canvas, each with
-/// the part it is for: as many as it takes for none to hold more than `most` words, a part whose
-/// list would be cut in four on its tiles' edges. Every stamp over a pixel is in its part's list,
-/// so a pixel comes out the same however its part is cut.
-fn rule_lists(instances: &[StampInstance], first: u32, rect: IRect, rule: u32, most: usize) -> Vec<(IRect, Vec<u32>)> {
+/// How far a stroke's stamps reach past their size, for listing each only on the tiles it can
+/// paint (see [`rule_tiles`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct TipReach {
+    /// The round tip read as a picture: its quad reaches as far as its picture's square (the
+    /// shaders' `round_apron`); else a pixel past the stamp.
+    picture: bool,
+    /// The round tip with no moving grain: it covers nothing past its rim.
+    disc: bool,
+    /// A shape, not the round tip (see `ComputePipelines::stamp_rule_batched`).
+    shaped: bool,
+}
+
+impl TipReach {
+    /// A stroke in `style`'s stamps'.
+    fn of(style: &StrokeStyle) -> TipReach {
+        let round = style.shape.is_none();
+        TipReach { picture: round && !style.shape_sharp, disc: round && style.moving_grain().is_none(), shaped: !round }
+    }
+}
+
+/// The round tip's picture: its side, and the share of it the disc is across (blend.wgsl's
+/// ROUND_SIDE and ROUND_SHARE).
+const ROUND_SIDE: f32 = 1024.0;
+const ROUND_SHARE: f32 = 0.797;
+
+/// Where a stamp can paint, for telling the tiles it can't: its quad as the shaders turn and
+/// size it (see `rule_stamp` in stamp_rule.wgsl), half a pixel to spare for their own working out
+/// of the turn; and a round tip's rim, past which it covers nothing.
+struct TightReach {
+    at: [f32; 2],
+    cos: f32,
+    sin: f32,
+    half: [f32; 2],
+    rim: Option<f32>,
+}
+
+impl TightReach {
+    fn of(s: &StampInstance, reach: TipReach) -> TightReach {
+        let r = s.radius.max(0.25);
+        let half = [r, (r * s.roundness).max(1e-3)];
+        let apron = |h: f32| if reach.picture { (h * (1.0 / ROUND_SHARE - 1.0) + QUAD_REACH).max(1.0) } else { 1.0 };
+        let (sin, cos) = s.angle.sin_cos();
+        // the disc's edge is smoothed over three texels of the coarser level its size reads, each
+        // a canvas pixel or (past the picture's side) as many as the quad is pictures across (see
+        // `round_cover` in blend.wgsl); a pixel to spare
+        let quad = 2.0 * (r / ROUND_SHARE + QUAD_REACH);
+        let rim = (reach.disc && s.roundness == 1.0).then(|| r + 3.0 * (quad / ROUND_SIDE).max(1.0) + 1.0);
+        TightReach { at: s.center, cos, sin, half: half.map(|h| h + apron(h) + 0.5), rim }
+    }
+
+    /// Whether the stamp can paint a pixel of the tile whose corner is canvas pixel (`x`, `y`):
+    /// its quad and the tile overlap (no line along either's sides parts them), and the tile comes
+    /// inside a round tip's rim. A stamp that isn't finite is over every tile.
+    fn over(&self, x: i32, y: i32) -> bool {
+        let t = RULE_TILE as f32 * 0.5;
+        let (dx, dy) = (x as f32 + t - self.at[0], y as f32 + t - self.at[1]);
+        let (c, s) = (self.cos.abs(), self.sin.abs());
+        let [hx, hy] = self.half;
+        let apart = dx.abs() > c * hx + s * hy + t
+            || dy.abs() > s * hx + c * hy + t
+            || (dx * self.cos + dy * self.sin).abs() > hx + t * (c + s)
+            || (dy * self.cos - dx * self.sin).abs() > hy + t * (c + s);
+        if apart {
+            return false;
+        }
+        let Some(rim) = self.rim else { return true };
+        let (fx, fy) = ((dx.abs() - t).max(0.0), (dy.abs() - t).max(0.0));
+        fx * fx + fy * fy <= rim * rim
+    }
+
+    /// The tiles of row `y` of `part`, among its `x0`th to `x1`th across, the stamp can paint (see
+    /// [`TightReach::over`]): the first and last of them, or none (the first past the last). They
+    /// lie side by side (the tiles a quad overlaps in a row do, and those inside a rim), so the
+    /// row is worked out once where it begins and ends and [`TightReach::over`] is asked only
+    /// about the tiles at its ends, which it settles: the tiles are those it says, exactly. Asked
+    /// about every tile of the square about a stamp, twice (to count and then to list), a big
+    /// brush's second (1462 px across, #554) took 34,000 askings a stamp.
+    fn span(&self, part: IRect, y: u32, x0: u32, x1: u32) -> [u32; 2] {
+        let side = RULE_TILE as f32;
+        let t = side * 0.5;
+        let corner_y = part.y0.saturating_add((y * RULE_TILE) as i32);
+        let over = |x: i64| self.over(part.x0.saturating_add((x * i64::from(RULE_TILE)) as i32), corner_y);
+        let dy = corner_y as f32 + t - self.at[1];
+        let (c, s) = (self.cos.abs(), self.sin.abs());
+        let [hx, hy] = self.half;
+        // where the row's tiles' centres may be, across from the stamp's: within each of the
+        // bounds `over` holds them to
+        let reach = c * hx + s * hy + t;
+        // (from, to), none where the first is past the last; held within two more bounds
+        let mut bounds = if dy.abs() > s * hx + c * hy + t { (1.0, -1.0) } else { (-reach, reach) };
+        fn within((lo, hi): (f32, f32), p: f32, q: f32) -> (f32, f32) {
+            (lo.max(p.min(q)), hi.min(p.max(q)))
+        }
+        let along = hx + t * (c + s);
+        if c > 1e-6 {
+            bounds = within(bounds, (-along - dy * self.sin) / self.cos, (along - dy * self.sin) / self.cos);
+        }
+        let aside = hy + t * (c + s);
+        if s > 1e-6 {
+            bounds = within(bounds, (dy * self.cos - aside) / self.sin, (dy * self.cos + aside) / self.sin);
+        }
+        if let Some(rim) = self.rim {
+            let fy = (dy.abs() - t).max(0.0);
+            let room = rim * rim - fy * fy;
+            bounds = if room >= 0.0 { within(bounds, -(t + room.sqrt()), t + room.sqrt()) } else { (1.0, -1.0) };
+        }
+        let (lo, hi) = bounds;
+        let (x0, x1) = (i64::from(x0), i64::from(x1));
+        // (as tiles across the part; a stamp whose bounds aren't finite is asked about each)
+        let tile = |d: f32| (d + self.at[0] - t - part.x0 as f32) / side;
+        let (mut a, mut b) = match lo.is_finite() && hi.is_finite() {
+            true => (
+                (tile(lo).ceil().clamp(x0 as f32, x1 as f32 + 1.0) as i64).clamp(x0, x1 + 1),
+                (tile(hi).floor().clamp(x0 as f32 - 1.0, x1 as f32) as i64).clamp(x0 - 1, x1),
+            ),
+            false => (x0, x1),
+        };
+        if a > b {
+            a = a.min(b + 1).clamp(x0, x1 + 1);
+            b = a - 1;
+        }
+        while a > x0 && over(a - 1) {
+            a -= 1;
+        }
+        while b < x1 && over(b + 1) {
+            b += 1;
+        }
+        while a <= b && !over(a) {
+            a += 1;
+        }
+        while b >= a && !over(b) {
+            b -= 1;
+        }
+        if a > b { [1, 0] } else { [a as u32, b as u32] }
+    }
+}
+
+/// How stamps are listed on the rule's tiles (see [`rule_tiles`]).
+#[derive(Clone, Copy, Default)]
+struct Listing<'a> {
+    /// The rule, as the rule shader numbers it.
+    rule: u32,
+    /// With it, a stamp is listed only on the tiles it can paint (see [`TightReach`]): the square
+    /// about a stamp turned any way is twice its quad, and a round tip's quad over a quarter more
+    /// than its disc, so that most of the stamps a pixel went through were none of its own (three in
+    /// five of a big watercolour brush's, #554). A pixel's paint is the same either way: the stamps
+    /// left out lay nothing on it.
+    reach: Option<TipReach>,
+    /// With it, a stamp is listed on no other tiles (the part then begins on the canvas's tiles'
+    /// edges).
+    only: Option<Only<'a>>,
+    /// A list is for no more of its part than the tiles its stamps are listed on lie in: the rule's
+    /// pass goes through every pixel of the part it is given, reading the stroke as it stands there
+    /// and writing it out again, and what it wrote is copied into the stroke, a pixel under no stamp
+    /// as much as any other. The square about a stamp turned any way is twice the square about a
+    /// round one, so a lot of few stamps (a big brush's, cut into short pieces for a GPU seen to be
+    /// slow: one of its second's stamps a piece, #554) went through and copied twice the pixels its
+    /// stamps could paint. A pixel left out is under no stamp of the list: it stays as it is, which
+    /// is what the pass wrote for it.
+    about: bool,
+    /// Where the stamps' lots begin among them past their first (see [`Carried`]).
+    lots: &'a [usize],
+    /// A pixel goes through every stamp of its tile, whatever they all come to (see [`stamp_top`]).
+    all: bool,
+}
+
+/// A list of the rule's tiles (see [`rule_tiles`]).
+struct Listed {
+    /// The part of the canvas it is for.
+    rect: IRect,
+    words: Vec<u32>,
+    /// The stamps listed, each once for each tile it is on.
+    stamps: u64,
+    /// The first and last of the lots with a stamp on each tile (none on it: the first past the
+    /// last), in the order of its tiles.
+    lots: Vec<[u32; 2]>,
+}
+
+/// In a list of the rule's tiles, set in a tile's lots: the first begins from its half floats (see
+/// `rule_carried_from` in stamp_rule_compute.wgsl).
+const RULE_FRESH: u32 = 1 << 31;
+
+/// The lists of the rule's tiles (see [`rule_tiles`]) for part `rect` of the canvas, as many as it
+/// takes for none to hold more than `most` words, a part whose list would be cut in four on its
+/// tiles' edges. Every stamp over a pixel is in its part's list, so a pixel comes out the same
+/// however its part is cut.
+fn rule_lists(instances: &[StampInstance], first: u32, rect: IRect, how: Listing<'_>, most: usize) -> Vec<Listed> {
     let mut lists = Vec::new();
     let mut todo = vec![rect];
     while let Some(r) = todo.pop() {
-        let Some(list) = rule_tiles(instances, first, r, rule) else { continue };
+        let Some(list) = rule_tiles(instances, first, r, how) else { continue };
+        let r = list.rect;
         let (wide, tall) = (r.width() > RULE_TILE, r.height() > RULE_TILE);
-        if list.len() <= most || !(wide || tall) {
-            lists.push((r, list));
+        if list.words.len() <= most || !(wide || tall) {
+            lists.push(list);
             continue;
         }
         let half = |from: i32, n: u32| from + i32::try_from((n / 2).div_ceil(RULE_TILE) * RULE_TILE).unwrap_or(0);
@@ -1675,70 +1925,218 @@ fn rule_lists(instances: &[StampInstance], first: u32, rect: IRect, rule: u32, m
     lists
 }
 
-/// What the rule shader is given for a part `part` of the canvas: its corner, tiles across and
-/// the rule, then each tile's first stamp and count in the list after the table, then the list:
-/// the stamps (as their places among the frame's, `first` on) whose quads reach each tile, in
-/// order. None if none reach the part.
-fn rule_tiles(instances: &[StampInstance], first: u32, part: IRect, rule: u32) -> Option<Vec<u32>> {
+/// What the rule shader is given for part `part` of the canvas, listed as `how` says: its corner,
+/// tiles across and the rule; then for each tile where its stamps begin after that table, and how
+/// many lots of them there are; then the tiles' stamps, each lot's one after another: how many, a
+/// word of what they all come to (see [`stamp_top`]), and the stamps (as their places among the
+/// buffer's, `first` on, with [`RULE_OWN_STAMP`] for one in the stroke's own colour) whose quads
+/// reach the tile, in order. None if none reach the part. A lot of none of a tile's stamps isn't
+/// among its lots: ending it changes nothing there.
+fn rule_tiles(instances: &[StampInstance], first: u32, part: IRect, how: Listing<'_>) -> Option<Listed> {
+    let Listing { rule, reach, only, about, lots: begins, all } = how;
     let (across, down) = (part.width().div_ceil(RULE_TILE), part.height().div_ceil(RULE_TILE));
     let tiles = (across * down) as usize;
     if tiles == 0 {
         return None;
     }
     let tile = |v: i32, from: i32| (v - from).max(0) as u32 / RULE_TILE;
-    // each stamp's tiles: first and last across and down
-    let reaches: Vec<Option<[u32; 4]>> = instances
-        .iter()
-        .map(|s| {
-            let b = quad_reach(s).intersect(part);
-            let finite = s.radius.is_finite() && s.center.iter().all(|v| v.is_finite());
-            (finite && !b.is_empty()).then(|| {
-                let [x0, y0] = [tile(b.x0, part.x0), tile(b.y0, part.y0)];
-                [x0, y0, tile(b.x1 - 1, part.x0).min(across - 1), tile(b.y1 - 1, part.y0).min(down - 1)]
-            })
-        })
-        .collect();
-    let mut counts = vec![0u32; tiles];
-    for &[x0, y0, x1, y1] in reaches.iter().flatten() {
-        for y in y0..=y1 {
-            for x in x0..=x1 {
-                if let Some(c) = counts.get_mut((y * across + x) as usize) {
-                    *c += 1;
-                }
+    // where the part's tiles are among the canvas's
+    let (tiles_x, tiles_y) = (tile(part.x0, 0), tile(part.y0, 0));
+    // each stamp's rows of tiles (the first, and where their spans begin in `spans`), and in each
+    // row the first and last tile across it is listed on (none: the first past the last)
+    let mut rows: Vec<Option<(u32, usize, usize)>> = Vec::with_capacity(instances.len());
+    let mut spans: Vec<[u32; 2]> = Vec::new();
+    for (k, s) in instances.iter().enumerate() {
+        let b = quad_reach(s).intersect(part);
+        let finite = s.radius.is_finite() && s.center.iter().all(|v| v.is_finite());
+        if !finite || b.is_empty() {
+            rows.push(None);
+            continue;
+        }
+        let [x0, y0] = [tile(b.x0, part.x0), tile(b.y0, part.y0)];
+        let [x1, y1] = [tile(b.x1 - 1, part.x0).min(across - 1), tile(b.y1 - 1, part.y0).min(down - 1)];
+        let at = spans.len();
+        let tight = reach.map(|r| TightReach::of(s, r));
+        spans.extend((y0..=y1).map(|y| {
+            // (a row none of whose tiles it may be listed on isn't worked out)
+            let on = |tiles: &second_waits::Tiles| tiles.any_in(tiles_y + y, tiles_x + x0, tiles_x + x1);
+            match &tight {
+                _ if only.is_some_and(|only| !on(only.of(k))) => [1, 0],
+                Some(tight) => tight.span(part, y, x0, x1),
+                None => [x0, x1],
+            }
+        }));
+        rows.push(Some((y0, at, spans.len())));
+    }
+    // each stamp's spans, row by row: (row, first tile across, last)
+    fn listed_on(
+        rows: &[Option<(u32, usize, usize)>],
+        spans: &[[u32; 2]],
+        k: usize,
+    ) -> impl Iterator<Item = (u32, u32, u32)> {
+        let (y0, from, to) = rows.get(k).copied().flatten().unwrap_or((0, 0, 0));
+        let own = spans.get(from..to).unwrap_or_default();
+        own.iter().zip(y0..).map(|(&[x0, x1], y)| (y, x0, x1)).filter(|&(_, x0, x1)| x0 <= x1)
+    }
+    // the runs of tiles the `k`th stamp is listed on, row by row: all of its spans, or what of them
+    // it may be listed on
+    let each_run = |k: usize, run: &mut dyn FnMut(u32, u32, u32)| {
+        for (y, x0, x1) in listed_on(&rows, &spans, k) {
+            match only {
+                None => run(y, x0, x1),
+                Some(only) => only
+                    .of(k)
+                    .runs(tiles_y + y, tiles_x + x0, tiles_x + x1)
+                    .for_each(|(from, to)| run(y, from - tiles_x, to - tiles_x)),
             }
         }
+    };
+    // the lot of each stamp, and of each lot (the tiles of one after another's): how many of its
+    // stamps are on each tile and what they come to
+    let lot_of = |k: usize| begins.partition_point(|&from| from <= k);
+    let lots = begins.len() + 1;
+    let mut counts = vec![0u32; tiles * lots];
+    let mut tops = vec![0u32; tiles * lots];
+    // the tiles listed on lie within these: the first and last across and down
+    let (mut left, mut top, mut right, mut bottom) = (u32::MAX, u32::MAX, 0u32, 0u32);
+    for (k, s) in instances.iter().enumerate() {
+        let (of, lot) = (stamp_top(s), lot_of(k) * tiles);
+        each_run(k, &mut |y, x0, x1| {
+            (left, right) = (left.min(x0), right.max(x1));
+            (top, bottom) = (top.min(y), bottom.max(y));
+            let row = lot + (y * across) as usize;
+            let run = row + x0 as usize..=row + x1 as usize;
+            for c in counts.get_mut(run.clone()).unwrap_or_default() {
+                *c += 1;
+            }
+            for t in tops.get_mut(run).unwrap_or_default() {
+                *t = higher_top(*t, of);
+            }
+        });
     }
-    let listed: u32 = counts.iter().sum();
-    if listed == 0 {
+    if left > right {
         return None;
     }
-    let head = 4 + 2 * tiles as u32;
-    let mut out = Vec::with_capacity((head + listed) as usize);
-    out.extend_from_slice(&[part.x0 as u32, part.y0 as u32, across, rule]);
-    // each tile's first place in the list, and how many
-    let mut next = vec![0u32; tiles];
-    let mut at = head;
-    for (i, &c) in counts.iter().enumerate() {
-        out.extend_from_slice(&[at, c]);
-        if let Some(n) = next.get_mut(i) {
-            *n = at;
-        }
-        at += c;
+    if !about {
+        (left, top, right, bottom) = (0, 0, across - 1, down - 1);
     }
-    out.resize((head + listed) as usize, 0);
-    for (k, r) in reaches.iter().enumerate() {
-        let Some([x0, y0, x1, y1]) = *r else { continue };
-        for y in y0..=y1 {
-            for x in x0..=x1 {
-                let Some(n) = next.get_mut((y * across + x) as usize) else { continue };
-                if let Some(slot) = out.get_mut(*n as usize) {
-                    *slot = first + k as u32;
+    let side = RULE_TILE as i32;
+    let rect = IRect {
+        x0: part.x0 + left as i32 * side,
+        y0: part.y0 + top as i32 * side,
+        x1: (part.x0 + (right as i32 + 1) * side).min(part.x1),
+        y1: (part.y0 + (bottom as i32 + 1) * side).min(part.y1),
+    };
+    let wide = right - left + 1;
+    let within = (wide * (bottom - top + 1)) as usize;
+    let (stamps, filled) =
+        counts.iter().fold((0u64, 0u32), |(n, lots), &c| (n + u64::from(c), lots + u32::from(c > 0)));
+    let head = 4 + 2 * within as u32;
+    let size = head as usize + stamps as usize + 2 * filled as usize;
+    let mut words = vec![0u32; size];
+    for (word, of) in words.iter_mut().zip([rect.x0 as u32, rect.y0 as u32, wide, rule]) {
+        *word = of;
+    }
+    let mut laid = Vec::with_capacity(within);
+    // (each lot's count on each tile then becomes where its next stamp there goes)
+    let mut at = head;
+    let mut entry = 4;
+    for y in top..=bottom {
+        for x in left..=right {
+            let (from, mut own) = (at, 0u32);
+            let mut ends = [u32::MAX, 0];
+            for lot in 0..lots {
+                let place = lot * tiles + (y * across + x) as usize;
+                let Some(count) = counts.get_mut(place).filter(|c| **c > 0) else { continue };
+                let top = if all { f32::INFINITY.to_bits() } else { tops.get(place).copied().unwrap_or(0) };
+                for (word, of) in words.iter_mut().skip(at as usize).zip([*count, top]) {
+                    *word = of;
+                }
+                let next = at + 2;
+                at = next + *count;
+                *count = next;
+                own += 1;
+                ends = [ends[0].min(lot as u32), lot as u32];
+            }
+            for (word, of) in words.iter_mut().skip(entry).zip([from, own]) {
+                *word = of;
+            }
+            entry += 2;
+            laid.push(ends);
+        }
+    }
+    let mut next = counts;
+    for (k, s) in instances.iter().enumerate() {
+        let listed = ((first + k as u32) & (RULE_OWN_STAMP - 1)) | if own_colour(s) { RULE_OWN_STAMP } else { 0 };
+        let lot = lot_of(k) * tiles;
+        each_run(k, &mut |y, x0, x1| {
+            let row = lot + (y * across) as usize;
+            for n in next.get_mut(row + x0 as usize..=row + x1 as usize).unwrap_or_default() {
+                if let Some(slot) = words.get_mut(*n as usize) {
+                    *slot = listed;
                 }
                 *n += 1;
             }
-        }
+        });
     }
-    Some(out)
+    Some(Listed { rect, words, stamps, lots: laid })
+}
+
+/// What stamp `s` comes to for a pixel that may pass it over (see `rule_laid` in stamp_rule.wgsl): its
+/// transfer's bits, with [`RULE_OWN_STAMP`] where it isn't in the stroke's own colour. Of a tile's
+/// stamps, the highest transfer, and that bit where any has it (see [`higher_top`]): a pixel past
+/// the highest passes over them all, as it would each of them, reading none.
+fn stamp_top(s: &StampInstance) -> u32 {
+    let [_, _, transfer, _] = s.more;
+    let transfer = if transfer.is_finite() { transfer.clamp(0.0, 1.0) } else { 1.0 };
+    transfer.to_bits() | if own_colour(s) { 0 } else { RULE_OWN_STAMP }
+}
+
+/// See [`stamp_top`].
+fn higher_top(a: u32, b: u32) -> u32 {
+    let transfer = |t: u32| t & (RULE_OWN_STAMP - 1);
+    transfer(a).max(transfer(b)) | ((a | b) & RULE_OWN_STAMP)
+}
+
+/// Which of the canvas's tiles a pass's stamps are laid on (see `second_waits.rs`): its first
+/// `early` stamps on those `new` to its part (the first lot laid on each begins there), the rest on
+/// `all` it is laid on, those among them.
+#[derive(Clone, Copy)]
+struct Only<'a> {
+    early: usize,
+    new: &'a second_waits::Tiles,
+    all: &'a second_waits::Tiles,
+}
+
+impl<'a> Only<'a> {
+    /// The tiles the `k`th stamp is laid on.
+    fn of(&self, k: usize) -> &'a second_waits::Tiles {
+        if k < self.early { self.new } else { self.all }
+    }
+}
+
+/// How a pass lays stamps by their stroke's rule (see [`Canvas::lay_by_rule`]).
+#[derive(Clone, Copy)]
+struct RuleLaid<'a> {
+    /// The rule, and the stamps' reach.
+    rule: u32,
+    reach: TipReach,
+    /// The part they are carried in (0 its stroke, 1 its second), if they are.
+    carry: Option<usize>,
+    /// The lots they are of, in order: one after another in the one pass, a pixel's paint rounded to
+    /// half floats where each ends as it would be between two passes. None: one.
+    lots: &'a [LotLaid],
+    /// The tiles they are laid on, if not all they reach.
+    only: Option<Only<'a>>,
+}
+
+/// A lot of a pass's stamps: its first stamp's place among them, and of a carried part's, which lot
+/// it is (see [`Carried::lot`]); none, one before the one laid now, laid on tiles that hadn't taken
+/// it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct LotLaid {
+    from: usize,
+    lot: Option<u32>,
 }
 
 /// A dual brush's part laid by its rule in the stroke's textures (its stroke, or its second),
@@ -1819,32 +2217,45 @@ impl Carried {
         runs
     }
 
-    /// The bits of the tiles of `rect` (on the tiles' grid of a canvas `width` × `height`) whose
-    /// full floats aren't the part's in this lot, 32 a word in the order the rule shader takes the
-    /// tiles.
-    fn fresh(&mut self, rect: IRect, width: u32, height: u32) -> Vec<u32> {
+    /// The lots of `instances` (the next stamps laid on the part), begun as the pass laying them all
+    /// lays them: those [`Carried::lots`] cuts.
+    fn begin_lots(
+        &mut self,
+        instances: &[StampInstance],
+        full: IRect,
+        (most, most_stamps): (u64, u64),
+    ) -> Vec<LotLaid> {
+        let runs = self.lots(instances, full, most, most_stamps);
+        let begun = runs.into_iter().map(|(run, begins)| {
+            if begins {
+                self.begin_lot();
+            }
+            LotLaid { from: run.start, lot: Some(self.lot) }
+        });
+        begun.collect()
+    }
+
+    /// Whether each tile of `rect` (on the tiles' grid of a canvas `width` × `height`), in the order
+    /// of [`Carried::tiles`], has no full floats of the part's in the lot laid on it first, of those
+    /// `first` gives (none: no lot's): its paint is then taken from its half floats.
+    fn fresh(&mut self, rect: IRect, width: u32, height: u32, first: impl Iterator<Item = Option<u32>>) -> Vec<bool> {
         let across = width.div_ceil(RULE_TILE);
         let tiles = across as usize * height.div_ceil(RULE_TILE) as usize;
         if self.across != across || self.written.len() != tiles {
             (self.across, self.written) = (across, vec![0; tiles]);
             self.lot = self.lot.max(1);
         }
-        let wide = rect.width().div_ceil(RULE_TILE);
-        let mut fresh = vec![0u32; (wide * rect.height().div_ceil(RULE_TILE)).div_ceil(32) as usize];
-        for (t, at) in self.tiles(rect).enumerate() {
-            let own = self.written.get(at).is_some_and(|&lot| lot == self.lot);
-            if let (false, Some(f)) = (own, fresh.get_mut(t / 32)) {
-                *f |= 1 << (t % 32);
-            }
-        }
-        fresh
+        let written = self.tiles(rect).map(|at| self.written.get(at).copied());
+        written.zip(first).map(|(written, first)| first.is_none() || written != first).collect()
     }
 
-    /// The full floats of the tiles of `rect` are written in this lot.
-    fn hold(&mut self, rect: IRect) {
-        for at in self.tiles(rect) {
-            if let Some(lot) = self.written.get_mut(at) {
-                *lot = self.lot;
+    /// The full floats of the tiles of `rect` are written, in the order of [`Carried::tiles`]: in
+    /// which lot `last` says (none of the part's own: no lot a later stamp goes on from), or not (no
+    /// stamp on it).
+    fn hold(&mut self, rect: IRect, last: impl Iterator<Item = Option<Option<u32>>>) {
+        for (at, last) in self.tiles(rect).zip(last) {
+            if let (Some(lot), Some(written)) = (last, self.written.get_mut(at)) {
+                *written = lot.unwrap_or(0);
             }
         }
     }
@@ -1950,7 +2361,47 @@ struct StampUniform {
     grain_side: f32,
     /// What its shapes are (see [`TipKind`]).
     tip_kind: u32,
+    /// How near its transfer a pixel is left by the stamps a stroke laid towards it passes over
+    /// (see [`rule_near`]), and room for more.
+    rule_near: f32,
+    room: [u32; 3],
 }
+
+/// How near its transfer a stroke laid towards it leaves a pixel under stamps all in its own colour
+/// (see `rule_laid` in stamp_rule.wgsl): a stamp that could raise the pixel by no more is passed
+/// over there unread. Over a hundred times finer than the half floats the stroke is kept in tell
+/// apart near full (a 2048th), so that few pixels round to another half float for it. Each stamp
+/// takes a pixel its cover of the way, so a pixel is this near after some thirty-five stamps
+/// covering it by a third; a big watercolour dual brush lays a thousand over each (eight or
+/// sixteen a step, the steps a hundredth of its size apart), and a second two and a half times its
+/// size as many again.
+const RULE_NEAR: f32 = 1.0 / 262144.0;
+
+/// What the rule's passes are given as their `rule_near` for a stroke in `style`: [`RULE_NEAR`]
+/// where its shapes are masks and its grain isn't a colour's, so that a stamp with no colour of its
+/// own (see [`own_colour`]) paints the stroke's and a pixel's colour is the same whichever of them
+/// it takes; 0 where they aren't (only stamps that change nothing at all are passed over then);
+/// and with none passed over (`on` false, for tests comparing the two), -2.
+fn rule_near(style: &StrokeStyle, on: bool) -> f32 {
+    if !on {
+        return -2.0;
+    }
+    // (a grain that sets the colour: stamp.wgsl's TEXTURE_LIGHTNESS and TEXTURE_GRADIENT)
+    let coloured =
+        style.tip_kind != TipKind::Mask || (style.moving_grain().is_some() && matches!(style.grain_blend, 46 | 47));
+    if coloured { 0.0 } else { RULE_NEAR }
+}
+
+/// Whether stamp `s` paints its stroke's own colour and nothing else: no tint, none of the secondary
+/// colour, not laid behind what its layer held.
+fn own_colour(s: &StampInstance) -> bool {
+    s.tint == [0.0, 1.0, 0.0, 1.0] && s.brightness_add == 0.0 && s.look[2] == 0.0 && s.tip >= 0.0
+}
+
+/// Set in a stamp's place in a tile's list (see [`rule_tiles`]): it paints the stroke's own colour
+/// (see [`own_colour`]), told stamp by stamp so that what a pixel passes over (see [`RULE_NEAR`])
+/// is the same however the stroke's stamps fall into frames and lots.
+const RULE_OWN_STAMP: u32 = 1 << 31;
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -3414,6 +3865,17 @@ struct ActiveStroke {
     within: Option<IRect>,
 }
 
+/// What renders have left of a stroke to lay (see [`Canvas::stroke_left`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StrokeLeft {
+    /// The stamps given and not laid yet: its own, and a dual brush's second's.
+    pub queued: [usize; 2],
+    /// A part of it is to be laid again from scratch, as a tapering end lays it.
+    pub again: bool,
+    /// The picture is held as it was while a stroke is laid again: none of it shows.
+    pub held: bool,
+}
+
 impl ActiveStroke {
     /// A stroke on `layer` in `style` with nothing drawn yet.
     fn new(layer: LayerId, style: StrokeStyle, pencil: bool, within: Option<IRect>) -> ActiveStroke {
@@ -3452,8 +3914,9 @@ type SmudgedStamps<'a> = (&'a [StampInstance], &'a [[f32; 8]], &'a [Paced], &'a 
 enum Op {
     /// A plugin's filter, drawn as [`Op::FilterSet`] is, in pieces of its own.
     PluginFilter(plugin_filter::FilterValues),
-    /// The open stroke's second cleared (a dual brush's stroke begins, with this second).
-    ClearSecond(SecondStroke),
+    /// The open stroke's second cleared (a dual brush's stroke begins, with this second), and whether
+    /// it is to wait for its stroke (see `second_waits.rs`).
+    ClearSecond(SecondStroke, bool),
     /// The open stroke goes on without its second.
     DropSecond,
     /// The open stroke painting in place goes back to its mark before its stamp of this place (see
@@ -3488,7 +3951,18 @@ enum Op {
         /// Part of a dual brush's tip (see [`Canvas::set_dual_tip`]): laid on no part carried from
         /// lot to lot, nor kept for its second to go back over, and taken off before more is laid.
         tip: bool,
+        /// Their work (see [`stamp_work`]) in the render that has taken them, where not all of it is
+        /// laid (a dual brush's second's: see `second_waits.rs`).
+        work: Option<u64>,
     },
+    /// The open stroke comes to these tiles: its second is caught up there, which is so much work
+    /// (see `second_waits.rs`; only among the work a render has taken).
+    ReachSecond {
+        tiles: second_waits::Tiles,
+        work: u64,
+    },
+    /// The open stroke's second, laid from scratch next, is laid so with its stroke (so too).
+    SecondAfresh,
     /// The open stroke's paint is cleared and becomes its colour over `coverage` (a byte a pixel,
     /// `rect`'s rows, 255 all of it): a fill stroke's region (see [`Canvas::fill_stroke`]).
     Region {
@@ -4246,8 +4720,16 @@ pub(crate) struct Abilities {
     pub(crate) computes: bool,
     /// The carried rule pass laid wrong, as a test asks (see [`CarryFault::Miscompiled`]).
     pub(crate) miscompiled_carry: bool,
+    /// The passes laying a part in place laying nothing, so too (see [`CarryFault::InPlaceBlank`]).
+    pub(crate) blank_in_place: bool,
+    /// The passes working stamps out a batch at a time refused, so too (see
+    /// [`CarryFault::BatchesRefused`]).
+    pub(crate) refused_batches: bool,
     /// Where the rule passes write a part (see [`crate::RuleOut`]).
     pub(crate) rule_out: crate::RuleOut,
+    /// Whether the rule passes work out each stamp once for a tile's pixels (see
+    /// [`Gpu::lay_rule_pixel_by_pixel`]).
+    pub(crate) rule_batched: bool,
 }
 
 impl Abilities {
@@ -4258,7 +4740,10 @@ impl Abilities {
             liquify_format: if floats { liquify_format(gpu) } else { None },
             computes: gpu.computes() && gpu.windows_found() != Some(Windows::Unsound),
             miscompiled_carry: gpu.carry_fault() == CarryFault::Miscompiled,
+            blank_in_place: gpu.carry_fault() == CarryFault::InPlaceBlank,
+            refused_batches: gpu.carry_fault() == CarryFault::BatchesRefused,
             rule_out: gpu.rule_out(),
+            rule_batched: gpu.lays_rule_batched(),
         }
     }
 }
@@ -4274,6 +4759,14 @@ pub(crate) struct ComputePipelines {
     /// rule's and the part's full floats. One for each rule, as `stamp_rule`.
     stamp_rule_carried: [wgpu::ComputePipeline; 2],
     rule_carry_layout: wgpu::BindGroupLayout,
+    /// The same two, working each stamp out once for a tile's pixels (see `rule_laid_batched` in
+    /// stamp_rule_compute.wgsl), for strokes of shapes, where the GPU lays so (see
+    /// [`Gpu::lay_rule_pixel_by_pixel`]). Pipelines of their own: on an Adreno 750 (its screen
+    /// off), a round tip's stamps (a big dual brush's second, laid pixel by pixel) took a third
+    /// longer in a pipeline that could lay a batch, the batch's code and its workgroup's memory
+    /// there all the same.
+    stamp_rule_batched: Option<[wgpu::ComputePipeline; 2]>,
+    stamp_rule_carried_batched: Option<[wgpu::ComputePipeline; 2]>,
     /// Where the rule passes write a part: a buffer, or storage textures (see [`crate::RuleOut`]).
     rule_out: crate::RuleOut,
     smudge_layout: wgpu::BindGroupLayout,
@@ -4380,6 +4873,11 @@ pub(crate) struct Pipelines {
     selection_module: wgpu::ShaderModule,
     display_module: wgpu::ShaderModule,
     display_pipeline_layout: wgpu::PipelineLayout,
+    /// The display's pipelines made so far on this device, by target format, colour table and
+    /// average (see [`display_pipeline`]): every canvas on it takes them from here, and how many
+    /// were made (for tests and their numbers).
+    display_made: Mutex<HashMap<(wgpu::TextureFormat, bool, Average), wgpu::RenderPipeline>>,
+    displays_made: AtomicU64,
     surround_module: wgpu::ShaderModule,
     surround_pipeline_layout: wgpu::PipelineLayout,
     /// A picture round the canvas in place of the grid (drawn with the display's layout).
@@ -4465,6 +4963,63 @@ pub struct Canvas {
     held_backups: [Option<wgpu::Texture>; 2],
     holds_ends: bool,
     held_tips_stay: bool,
+    /// Whether a stroke laid towards its transfer passes over the stamps that can't change a pixel
+    /// (see [`rule_near`]): for tests comparing it with every stamp laid.
+    passes_near: bool,
+    /// Whether stamps laid by their rule are listed only on the tiles they can paint (see
+    /// [`rule_tiles`]), and the stamps its pixels have gone through since made (each stamp listed
+    /// over a tile, for each of its pixels): for tests.
+    lists_tight: bool,
+    rule_listed: u64,
+    /// What it was as the last submission went, and the most one held (see
+    /// [`Canvas::take_rule_listed_at_once`]).
+    rule_listed_sent: u64,
+    rule_listed_most: u64,
+    /// The pixels the rule's passes have gone through since made (each part they were given), and
+    /// the bytes of what they wrote copied into the stroke's textures.
+    rule_passed: u64,
+    rule_copied: u64,
+    /// The GPU's time at each kind of the renders' work, where it writes timestamps (see
+    /// `pass_times.rs`); the renders that showed the canvas since it was last taken, and the
+    /// pixels through the rule, listed for it and composited as it was.
+    pass_times: std::sync::Mutex<Option<crate::pass_times::PassTimes>>,
+    pass_frames: u64,
+    pass_since: (u64, u64, u64),
+    /// The kind of rule pass being laid: a stroke's own stamps', or its second's.
+    rule_kind: crate::pass_times::Pass,
+    /// Whether a piece of a stroke's textures' stamps holds at least its share of what the GPU was
+    /// seen to keep up with (see [`Canvas::pieces_within`]).
+    pieces_proven: bool,
+    /// Whether the rule's passes are given no more of a part than the tiles its stamps are listed
+    /// on lie in (see [`rule_tiles_about`]).
+    lists_about: bool,
+    /// Whether a pixel passes all of its tile's stamps over at once (see [`stamp_top`]).
+    passes_tiles: bool,
+    /// What the GPU is taken as last seen at whatever the renders show (see
+    /// [`Canvas::hold_dry_seen`]).
+    dry_seen_held: Option<(f64, u64)>,
+    /// Whether a second that cuts its stroke is shown again only where the stroke's own stamps
+    /// reach (see [`Canvas::second_shows`]), and the last stroke put into its layer (as
+    /// [`Canvas::strokes_ended`] counts them).
+    second_within_first: bool,
+    /// What the open stroke's second waits with while it is laid only where its stroke has been (see
+    /// `second_waits.rs`), where it does; whether seconds wait so; and a test's fault in it.
+    second_waits: Option<Box<second_waits::Waits>>,
+    seconds_wait: bool,
+    waits_fault: second_waits::WaitsFault,
+    /// The second laid from scratch next is laid so with its stroke.
+    second_afresh: bool,
+    /// The most stamps a waiting second keeps, how much of seconds' work has lately been laid for
+    /// waiting, and what they have waited with so far.
+    second_kept_most: usize,
+    second_share: f64,
+    second_waited: second_waits::SecondWaited,
+    /// The work of the catching up gone through since the render's last other work.
+    second_reaching: u64,
+    /// The stamps of waiting seconds' passes, and where the next pass's go among them.
+    second_stamps: Option<wgpu::Buffer>,
+    second_stamps_next: u64,
+    commit_laid: u64,
     /// The work a render that shows the canvas gives the tips (see [`TIP_WORK_FIRST`]), and the last
     /// such render's work sent, to see whether it was done as the next began.
     tip_work: u64,
@@ -4496,6 +5051,12 @@ pub struct Canvas {
     gpu: Gpu,
     /// It is the check's own canvas, and lays a part carried or not as told.
     checking_carry: bool,
+    /// Whether the open stroke's parts are carried where they can be, as the device's check had it as
+    /// the stroke began (see [`Gpu::carries_rule`]): an answer that comes meanwhile is the next's.
+    stroke_carries: bool,
+    /// The work a lot of a carried part holds there, in place of [`Canvas::work_at_once`]: a pass of
+    /// the check's goes through several.
+    lot_work: Option<u64>,
     /// It is the fragment passes' rule check's own canvas (see `rule_check.rs`), and lays its
     /// stroke in them (`Some(true)`) or by the plain pass as told.
     checking_rule: Option<bool>,
@@ -4863,6 +5424,12 @@ pub struct Canvas {
     sharp: Option<Sharp>,
     /// A stroke shown from a smaller canvas while it moves (see `provisional.rs`).
     provisional: Option<Box<provisional::Provisional>>,
+    /// The textures the last such stroke was shown by, kept for the next (see `provisional.rs`).
+    provisional_room: Option<Box<provisional::ProvisionalRoom>>,
+    /// Whether what a stroke painting in place worked in is kept for the next as it is let go of,
+    /// and that (see [`Canvas::keep_stroke_textures`]).
+    keeps_stroke: bool,
+    kept_stroke: Option<Box<smudge::KeptStroke>>,
     /// The picture round the canvas, by the id it was given, bound to be drawn.
     surround_picture: Option<(u64, wgpu::BindGroup)>,
     smudge_params: wgpu::Buffer,
@@ -5228,6 +5795,33 @@ impl Canvas {
             held_backups: [None, None],
             holds_ends: true,
             held_tips_stay: true,
+            passes_near: true,
+            lists_tight: true,
+            rule_listed: 0,
+            rule_listed_sent: 0,
+            rule_listed_most: 0,
+            rule_passed: 0,
+            rule_copied: 0,
+            pass_times: std::sync::Mutex::new(crate::pass_times::PassTimes::on(&gpu.device, &gpu.queue)),
+            pass_frames: 0,
+            pass_since: (0, 0, 0),
+            rule_kind: crate::pass_times::Pass::Rule,
+            pieces_proven: true,
+            lists_about: true,
+            passes_tiles: true,
+            dry_seen_held: None,
+            second_within_first: true,
+            second_waits: None,
+            seconds_wait: true,
+            waits_fault: second_waits::WaitsFault::None,
+            second_afresh: false,
+            second_kept_most: Canvas::SECOND_KEPT_MOST,
+            second_share: 1.0,
+            second_waited: second_waits::SecondWaited::default(),
+            second_reaching: 0,
+            second_stamps: None,
+            second_stamps_next: 0,
+            commit_laid: 0,
             tip_work: TIP_WORK_FIRST,
             tip_ceiling: TIP_WORK_MOST,
             tip_sent: None,
@@ -5241,6 +5835,8 @@ impl Canvas {
             carry_refused: false,
             gpu: gpu.clone(),
             checking_carry: false,
+            stroke_carries: false,
+            lot_work: None,
             checking_rule: None,
             rule_lists: RuleLists::default(),
             rule_list_most: RULE_LIST_MOST,
@@ -5413,6 +6009,9 @@ impl Canvas {
             scaled: None,
             sharp: None,
             provisional: None,
+            provisional_room: None,
+            keeps_stroke: false,
+            kept_stroke: None,
             surround_picture: None,
             smudge_params: smudge_params(device, SMUDGE_SLOTS_MADE),
             smudge_spare: [spare_buffer(device), spare_buffer(device)],
@@ -5562,6 +6161,8 @@ impl Canvas {
         if self.brush_images {
             return;
         }
+        #[cfg(test)]
+        BRUSH_IMAGES_MADE.with(|n| n.set(n.get() + 1));
         let (shape_images, grain_images) = (textures::shapes(), textures::grains());
         self.shapes = brush_images(gpu, "shapes", &shape_images);
         self.grains = brush_images(gpu, "grains", &grain_images);
@@ -5583,12 +6184,14 @@ impl Canvas {
     pub fn let_go_of_spares(&mut self) {
         self.spare_caches = None;
         self.spare_before = None;
+        self.provisional_room = None;
+        self.kept_stroke = None;
         self.spares.lock().unwrap_or_else(PoisonError::into_inner).clear();
         self.blur_textures.lock().unwrap_or_else(PoisonError::into_inner).clear();
         // a dual brush's second stroke's, unless one is open (or queued)
         let dual = self.active.is_some_and(|a| a.second.is_some())
             || self.ops.iter().any(|op| match op {
-                Op::ClearSecond(_) | Op::DropSecond | Op::Stamps { second: true, .. } => true,
+                Op::ClearSecond(..) | Op::DropSecond | Op::Stamps { second: true, .. } => true,
                 Op::Commit(stroke) => stroke.second.is_some(),
                 _ => false,
             });
@@ -5602,6 +6205,8 @@ impl Canvas {
                 carried.texture = None;
             }
             self.rule_lists.unbind_carried();
+            self.second_stamps = None;
+            self.second_stamps_next = 0;
         }
         self.uploads.kept.lock().unwrap_or_else(PoisonError::into_inner).clear();
         // made again when a group composites on its own, or a clipping group
@@ -5638,6 +6243,10 @@ impl Canvas {
             self.stamp_capacity = STAMPS_MADE;
             self.stamp_buffer = stamp_buffer(device, self.stamp_capacity);
         }
+        if self.second_stamps.as_ref().is_some_and(|b| b.size() > most) {
+            self.second_stamps = None;
+            self.second_stamps_next = 0;
+        }
         if self.uniform_buffer.size() > most {
             self.uniform_slots = UNIFORM_SLOTS_MADE;
             let (buffer, bind) = uniforms(device, &self.pipelines.uniform_layout, self.uniform_slots);
@@ -5660,7 +6269,7 @@ impl Canvas {
     #[doc(hidden)]
     pub fn work_buffer_bytes(&self) -> u64 {
         let buffers = [&self.stamp_buffer, &self.uniform_buffer, &self.smudge_params, &self.wet_params];
-        let outs = [self.rule_out.as_ref(), self.carry_out.as_ref()];
+        let outs = [self.rule_out.as_ref(), self.carry_out.as_ref(), self.second_stamps.as_ref()];
         let uploads: u64 =
             self.uploads.kept.lock().unwrap_or_else(PoisonError::into_inner).iter().map(|(b, _)| b.size()).sum();
         // (or the storage textures written in their place)
@@ -6128,6 +6737,7 @@ impl Canvas {
         (self.laid_count, self.laid_second_count) = (0, 0);
         let within = self.lay_within;
         self.laid_second = None;
+        self.stroke_carries = false;
         self.active = Some(ActiveStroke::new(layer, style, false, within));
     }
 
@@ -6149,12 +6759,15 @@ impl Canvas {
         if let Some(active) = self.active.as_mut() {
             active.second = Some(second);
         }
+        self.stroke_carries =
+            (self.could_carry(false) || self.could_carry(true)) && (self.checking_carry || self.gpu.carries_rule());
         // (paint laid in place apart only adds to what the stroke keeps, never reading its second,
         // which only putting it together takes: that is done over the whole stroke as it ends, so
         // laying only the rest of either at the end leaves what laying both whole would)
         self.laid_second = Some(Vec::new());
         if !self.measuring {
-            self.ops.push(Op::ClearSecond(second));
+            let waits = self.second_to_wait();
+            self.ops.push(Op::ClearSecond(second, waits));
         }
     }
 
@@ -6258,11 +6871,16 @@ impl Canvas {
     /// Whether the open stroke's part (`second`: its second) is carried from lot to lot (see
     /// [`Carried`]): a dual brush's laid by its rule in the stroke's textures (neither part laid in
     /// place, nor its stroke onto an adjustment's mask), where the GPU's compute passes lay it as
-    /// the plain pass does (checked the first time, see `carry_check.rs`), and not on a device of
+    /// the plain pass does (checked once, see `carry_check.rs`), and not on a device of
     /// little memory: what a part is carried in is four layers' worth, made at the stroke's start,
     /// and a 4 GB phone's Mali lost its device a few seconds into every stroke that made them for
     /// both parts. There the stroke's end lays it whole again, as before there was a carry.
     fn carries(&self, second: bool) -> bool {
+        self.stroke_carries && self.could_carry(second)
+    }
+
+    /// [`Canvas::carries`], but for what the device's check found.
+    fn could_carry(&self, second: bool) -> bool {
         let Some(active) = self.active else { return false };
         let Some(dual) = active.second else { return false };
         let style = if second { dual.style } else { active.style };
@@ -6274,7 +6892,6 @@ impl Canvas {
             && self.pipelines.fragments.is_none()
             && !self.carry_refused
             && !self.low_memory()
-            && (self.checking_carry || self.gpu.carries_rule())
     }
 
     /// Whether the open stroke's part (`second`: its second) is best laid holding back what its end
@@ -6305,6 +6922,150 @@ impl Canvas {
     #[doc(hidden)]
     pub fn set_held_tips_stay(&mut self, on: bool) {
         self.held_tips_stay = on;
+    }
+
+    /// Whether a stroke laid towards its transfer passes over the stamps that can't change a pixel
+    /// (see `rule_laid` in stamp_rule.wgsl), else lays every stamp on every pixel under it: for
+    /// tests comparing the two.
+    #[doc(hidden)]
+    pub fn set_passes_near(&mut self, on: bool) {
+        self.passes_near = on;
+    }
+
+    /// Whether a pixel past all of its tile's stamps of a pass passes them over at once (as it does),
+    /// else each of them (as it did): for tests comparing the two (see [`stamp_top`]).
+    #[doc(hidden)]
+    pub fn set_passes_tiles(&mut self, on: bool) {
+        self.passes_tiles = on;
+    }
+
+    /// Whether stamps laid by their rule are listed only on the tiles they can paint (as they
+    /// are), else on every tile of the square about them turned any way (as they were): for tests
+    /// comparing the two.
+    #[doc(hidden)]
+    pub fn set_lists_tight(&mut self, on: bool) {
+        self.lists_tight = on;
+    }
+
+    /// How many stamps the pixels laid by their rule have gone through since the canvas was made:
+    /// each stamp listed over a tile, for each of the tile's pixels. For tests.
+    #[doc(hidden)]
+    pub fn rule_listed(&self) -> u64 {
+        self.rule_listed
+    }
+
+    /// The most stamps the pixels of one submission have gone through (see [`Canvas::rule_listed`])
+    /// since this was last asked: what a GPU is at without a pause. For tests.
+    #[doc(hidden)]
+    pub fn take_rule_listed_at_once(&mut self) -> u64 {
+        std::mem::take(&mut self.rule_listed_most)
+    }
+
+    /// The pixels the rule's passes have gone through since the canvas was made (every pixel of
+    /// each part they were given, under a stamp or not), and the bytes of what they wrote that
+    /// were copied into the stroke's textures: what a piece of a stroke's work costs the GPU
+    /// whatever its stamps. For tests.
+    #[doc(hidden)]
+    pub fn rule_passed(&self) -> (u64, u64) {
+        (self.rule_passed, self.rule_copied)
+    }
+
+    /// What the GPU spent at each kind of the renders' work since this was last asked (the frames
+    /// shown and the pixels through the rule and composited in that while with it), where the
+    /// device writes timestamps (see `pass_times.rs`); none elsewhere. Times come back from the
+    /// GPU a frame or so after their work is sent: the last frames' may count next time.
+    pub fn take_pass_times(&mut self) -> Option<crate::PassTimesSaid> {
+        let mut said = self.pass_times().as_mut()?.take();
+        let (passed, listed, composited) = self.pass_since;
+        said.frames = std::mem::take(&mut self.pass_frames);
+        said.rule_pixels = self.rule_passed.saturating_sub(passed);
+        said.rule_listed = self.rule_listed.saturating_sub(listed);
+        said.composited = self.composited.saturating_sub(composited);
+        self.pass_since = (self.rule_passed, self.rule_listed, self.composited);
+        Some(said)
+    }
+
+    /// The timestamps the renders' work is timed by, where the device writes them: let go once it is
+    /// lost (reading one back then is an error on it, where nothing more is to be tried).
+    fn pass_times(&self) -> std::sync::MutexGuard<'_, Option<crate::pass_times::PassTimes>> {
+        let mut times = self.pass_times.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if times.is_some() && self.gpu.is_lost() {
+            *times = None;
+        }
+        times
+    }
+
+    /// The work recorded into `encoder` from here on is of kind `pass` (see `pass_times.rs`).
+    fn pass_is(&self, encoder: &mut wgpu::CommandEncoder, pass: crate::pass_times::Pass) {
+        if let Some(times) = self.pass_times().as_mut() {
+            times.mark(encoder, pass);
+        }
+    }
+
+    /// `done` is about to be finished and sent (and `next`, if any, recorded on after it): its
+    /// times closed, the kind of work last marked going on in `next`.
+    fn passes_sent(&self, gpu: &Gpu, done: &mut wgpu::CommandEncoder, next: Option<&mut wgpu::CommandEncoder>) {
+        if let Some(times) = self.pass_times().as_mut() {
+            let last = times.last();
+            times.close(&gpu.device, done);
+            if let (Some(next), Some(last)) = (next, last) {
+                times.mark(next, last);
+            }
+        }
+    }
+
+    /// Whether a piece of a stroke's textures' stamps holds at least its share of what the GPU was
+    /// seen to keep up with (as it does), else what the last sighting's rate alone says (as it
+    /// did): for tests comparing the two (see [`Canvas::pieces_within`]).
+    #[doc(hidden)]
+    pub fn set_pieces_proven(&mut self, on: bool) {
+        self.pieces_proven = on;
+    }
+
+    /// Whether the rule's passes are given no more of a part of the canvas than the tiles its
+    /// stamps are listed on lie in (as they are), else all of the squares about its stamps turned
+    /// any way (as they were): for tests comparing the two (see [`rule_tiles_about`]).
+    #[doc(hidden)]
+    pub fn set_lists_about(&mut self, on: bool) {
+        self.lists_about = on;
+    }
+
+    /// Whether a second that cuts its stroke is shown again only where the stroke's own stamps
+    /// reach (as it is), else wherever its stamps do (as it was): for tests comparing the two (see
+    /// [`Canvas::second_shows`]).
+    #[doc(hidden)]
+    pub fn set_second_within_first(&mut self, on: bool) {
+        self.second_within_first = on;
+    }
+
+    /// Where stamps of a dual brush's second reaching `reach`, on `layer`, change the picture
+    /// (`laid_on`: laid on what the second holds, not its tip's): only where the open stroke's own
+    /// stamps reach, where the second cuts the stroke (any dual mode but Normal, which shows the
+    /// second where the first isn't: see `dual_rise` in blend.wgsl) and neither part is laid in
+    /// place. Where the stroke laid nothing, its second shows nothing. A second two and a half
+    /// times its brush's size, its stamps thrown about, had every frame make the picture again
+    /// over the squares about them: for a 587 px brush's 1462 px second, 4 million pixels of a
+    /// canvas 2000 px wide each frame, of which the stroke was in a quarter (#554). Elsewhere,
+    /// and while a stroke ended before the open one may still have stamps waiting (the open
+    /// stroke's own stamps tell nothing of that one's), all of `reach`.
+    fn second_shows(&self, reach: IRect, laid_on: bool, layer: LayerId) -> IRect {
+        let cut = |a: &ActiveStroke| {
+            a.layer == layer
+                && !a.pencil
+                && !a.style.in_place()
+                && a.second.is_some_and(|d| d.mode != 0 && !d.classic && !d.style.in_place())
+        };
+        let open = laid_on && self.second_within_first && self.commit_laid == self.strokes_ended;
+        self.active.filter(|a| open && cut(a)).map_or(reach, |a| reach.intersect(a.first))
+    }
+
+    /// The GPU taken, from now on and whatever the renders after show, as last seen getting
+    /// through a stroke's textures' stamps at `rate` (work a millisecond) and as having kept up
+    /// with `kept` of them a render (none: as the renders show again). For tests of what a render
+    /// then lays and how it cuts it, which by the clock would come out otherwise each time.
+    #[doc(hidden)]
+    pub fn hold_dry_seen(&mut self, seen: Option<(f64, u64)>) {
+        self.dry_seen_held = seen;
     }
 
     /// The open stroke goes on without its second (it was made into a shape).
@@ -6351,6 +7112,7 @@ impl Canvas {
         let bounds = bounds.intersect(full);
         self.first_parts = None;
         active.bounds = active.bounds.union(bounds);
+        active.first = active.first.union(bounds);
         self.dirty = self.dirty.union(bounds);
     }
 
@@ -6472,8 +7234,13 @@ impl Canvas {
     /// queued at the queue's end, back to the last work that isn't the stroke's own (its tips and
     /// its other part's stamps among its own), or to where the part was laid from scratch.
     fn part_queued(&self, layer: LayerId, second: bool) -> usize {
+        self.part_queued_in(self.ops.len(), layer, second)
+    }
+
+    /// [`Canvas::part_queued`] of the queue's first `n`: of a stroke whose end is queued after them.
+    fn part_queued_in(&self, n: usize, layer: LayerId, second: bool) -> usize {
         let mut queued = 0;
-        for op in self.ops.iter().rev() {
+        for op in self.ops.iter().take(n).rev() {
             match op {
                 Op::Stamps { layer: on, pencil: false, tip, second: part, clear, instances, .. } if *on == layer => {
                     if !tip && *part == second {
@@ -6507,6 +7274,32 @@ impl Canvas {
         let Some(active) = self.active else { return (0, 0) };
         let given = if second { self.laid_second_count } else { self.laid_count };
         (self.part_queued(active.layer, second), given)
+    }
+
+    /// How far a stroke is laid as the last render left it: the open one, or (`ended`) the one
+    /// numbered so as it ended (see [`Canvas::strokes_ended`]), for the stroke's line of the log.
+    /// None where there is none open, or the one ended is all laid and in its layer.
+    pub fn stroke_left(&self, ended: Option<u64>) -> Option<StrokeLeft> {
+        let (layer, until) = match ended {
+            None => (self.active?.layer, self.ops.len()),
+            Some(number) => self.ops.iter().enumerate().find_map(|(i, op)| match op {
+                Op::Commit(stroke) if stroke.number == number => Some((stroke.layer, i)),
+                _ => None,
+            })?,
+        };
+        let own = |op: &&Op| !matches!(op, Op::Commit(_) | Op::Cancel);
+        let scratch = |op: &Op| matches!(op, Op::Stamps { clear: true, tip: false, pencil: false, .. });
+        Some(StrokeLeft {
+            queued: [false, true].map(|second| self.part_queued_in(until, layer, second)),
+            again: self.ops.iter().take(until).rev().take_while(own).any(scratch),
+            held: self.relaying,
+        })
+    }
+
+    /// How many stamps the open stroke, or the last that ended, was given by now, or since it was
+    /// last laid from scratch: its own, and its second's.
+    pub fn stroke_given(&self) -> [usize; 2] {
+        [self.laid_count, self.laid_second_count]
     }
 
     /// Whether the open stroke can show a tip (see [`Canvas::set_tip`]): one built up in the
@@ -6962,7 +7755,17 @@ impl Canvas {
                 self.first_parts = Some((active.bounds, parts));
             }
             None => {
-                self.dirty = self.dirty.union(bounds);
+                // (a second that cuts its stroke shows only where the stroke's own stamps reach:
+                // see `Canvas::second_shows`)
+                let cuts = self.second_within_first
+                    && second
+                    && !clear
+                    && !tip
+                    && !active.pencil
+                    && !style.in_place()
+                    && !active.style.in_place()
+                    && active.second.is_some_and(|d| d.mode != 0 && !d.classic);
+                self.dirty = self.dirty.union(if cuts { bounds.intersect(active.first) } else { bounds });
                 if !second && !instances.is_empty() {
                     self.first_parts = None;
                 }
@@ -6998,6 +7801,7 @@ impl Canvas {
                 second,
                 carry,
                 tip,
+                work: None,
             });
         }
         bounds
@@ -7506,7 +8310,7 @@ impl Canvas {
                 Op::Cancel => ("cancel".to_owned(), 0),
                 Op::RewindInPlace(_) => ("rewind".to_owned(), 0),
                 Op::RewindSecond(_) => ("rewind second".to_owned(), 0),
-                Op::ClearSecond(_) => ("clear second".to_owned(), 0),
+                Op::ClearSecond(..) => ("clear second".to_owned(), 0),
                 Op::SecondReached(_) => ("second reached".to_owned(), 0),
                 Op::DropSecond => ("drop second".to_owned(), 0),
                 _ => ("other".to_owned(), 0),
@@ -7611,8 +8415,8 @@ impl Canvas {
     }
 
     /// The most work of stamps in a stroke's textures a render lays, as [`Canvas::in_place_most`]
-    /// does for paint laid in place, [`DRY_LEAST`] at least.
-    fn dry_most(&mut self, gpu: &Gpu, shown: bool, queued: u64, busy: bool) -> u64 {
+    /// does for paint laid in place, [`DRY_LEAST`] at least; and the most whatever is queued.
+    fn dry_most(&mut self, gpu: &Gpu, shown: bool, queued: u64, busy: bool) -> (u64, u64) {
         let looked = self.dry_sent.as_ref().map(|(_, at, work)| (*at, *work));
         look_at_rate(gpu, &mut self.dry_sent, &mut self.dry_rate, self.as_on_gl);
         if let Some((at, work)) = looked {
@@ -7626,17 +8430,22 @@ impl Canvas {
                 self.kept_up.1 = kept_up_after(self.kept_up.1, work, ms, done, busy);
             }
         }
+        if let Some((rate, kept)) = self.dry_seen_held {
+            (self.dry_sent, self.dry_rate, self.dry_unproven) = (None, Some(rate), false);
+            (self.kept_up.1, self.kept_beside) = (kept, 0);
+        }
         match self.dry_rate_set.or(self.dry_rate) {
             Some(_) if shown && self.dry_paced && self.dry_unproven && self.dry_rate_set.is_none() => {
-                Self::unproven_most()
+                (Self::unproven_most(), Self::unproven_most())
             }
             Some(rate) if shown && self.dry_paced => {
                 let set = self.dry_rate_set.is_some();
                 let beside = if set { rate } else { self.dry_seen.rate_beside(rate) };
                 let least = self.least_share(DRY_LEAST, Some(beside), set).max(self.dry_floor());
-                paced_most(rate, queued, self.dry_held, least)
+                let most = |queued: u64, held: u64| paced_most(rate, queued, held, least);
+                (most(queued, self.dry_held), most(u64::MAX, 0))
             }
-            _ => u64::MAX,
+            _ => (u64::MAX, u64::MAX),
         }
     }
 
@@ -7904,6 +8713,8 @@ impl Canvas {
     /// The submission recorded is sent: what it holds of strokes' stamps noted (see
     /// [`Canvas::take_piece_most`]).
     fn note_piece(&mut self) {
+        self.rule_listed_most = self.rule_listed_most.max(self.rule_listed - self.rule_listed_sent);
+        self.rule_listed_sent = self.rule_listed;
         let (in_place, dry) = std::mem::take(&mut self.piece_now);
         if in_place.saturating_add(dry) > self.piece_most.0.saturating_add(self.piece_most.1) {
             self.piece_most = (in_place, dry);
@@ -8204,12 +9015,12 @@ impl Canvas {
     /// Undoes the last step; a structural step puts the document back during the next render.
     pub fn undo(&mut self) {
         self.end_stroke();
-        self.ops.push(Op::Undo);
+        self.step_queued(Op::Undo);
     }
 
     pub fn redo(&mut self) {
         self.end_stroke();
-        self.ops.push(Op::Redo);
+        self.step_queued(Op::Redo);
     }
 
     pub fn clear_layer(&mut self, layer: LayerId) {
@@ -9962,8 +10773,22 @@ impl Canvas {
 
     /// The most work of paint laid in place, and of the rest, a render sends as one piece (see
     /// [`PIECE_MOST_MS`]): what the GPU was seen to get through in that while, [`PIECE_LEAST`] at
-    /// least; before it has been seen (in a render that shows the canvas), [`PACED_WORK`]; and never
-    /// more than [`Canvas::set_work_at_once`] says. On OpenGL, on a paced canvas, and while the
+    /// least; before it has been seen (in a render that shows the canvas), [`PACED_WORK`] of paint
+    /// laid in place and [`DRY_LEAST`] of the rest, what a render lays of it however slow the GPU
+    /// seems (cut by [`PACED_WORK`], a big dual brush's first heavy frame went to a tablet's GPU in
+    /// 14 submissions, each a pass over its stamps' tiles, #554); and never more than
+    /// [`Canvas::set_work_at_once`] says. A piece of the rest holds no less than its
+    /// share of what the GPU was seen to keep up with (see [`Canvas::kept_up_floor`]), which a
+    /// render lays whatever the last sighting's rate says: the GPU was seen through that much
+    /// within [`PACED_MOST_MS`] of a render's beginning, so through a third of it in a piece's
+    /// while. A rate seen counts the
+    /// wait for the next render too, so after a render that laid little (the pen slow for a
+    /// moment, a stroke's first stamps) it is far under what the GPU gets through; the render
+    /// after still laid what the GPU had kept up with, but cut by that rate: a tablet's frame of a
+    /// watercolour dual brush laid 26.7M of work in 38 submissions, its GPU seen at 6k a
+    /// millisecond (#554). Each piece of a part laid by its rule is a pass over all its stamps
+    /// reach and a copy of that into the stroke, twice over for a part carried, and a submission
+    /// of its own: the pieces cost more than the stamps. On OpenGL, on a paced canvas, and while the
     /// open stroke is the shape it snapped to (as its least shares are, see [`Canvas::least_share`]),
     /// as ever: cut finer, paint laid in place came out otherwise on an Adreno's OpenGL ES, a paced
     /// canvas cuts the same each time, and a shape laid in place of the stroke as drawn (a dual
@@ -9974,16 +10799,25 @@ impl Canvas {
         if self.as_on_gl || self.paced || self.drawn_replaced {
             return (whole, whole);
         }
-        let within = |rate: Option<f64>| match rate {
+        let within = |rate: Option<f64>, proven: u64, unseen: u64| match rate {
             Some(rate) if rate.is_finite() && rate >= 0.0 => {
-                ((rate * PIECE_MOST_MS) as u64).max(PIECE_LEAST).min(whole)
+                ((rate * PIECE_MOST_MS) as u64).max(PIECE_LEAST).max(proven).min(whole)
             }
-            _ if shown => PACED_WORK.min(whole),
+            _ if shown => unseen.min(whole),
             _ => whole,
         };
         let in_place = self.in_place_rate.filter(|_| !self.in_place_unproven);
         let dry = self.dry_rate.filter(|_| !self.dry_unproven);
-        (within(self.in_place_rate_set.or(in_place)), within(self.dry_rate_set.or(dry)))
+        // (what a render lays whatever the rate says, the GPU seen through it within a render's
+        // share: a piece's share of that while; and of what it was seen to keep up with beside a
+        // render's own while, twice the work for a share longer at most, half as much)
+        let kept = if self.pieces_proven { self.kept_up_floor(false) } else { 0 };
+        let beside = if self.pieces_proven && self.dry_floor() > 0 { self.kept_beside / 2 } else { 0 };
+        let proven = (kept.max(beside) as f64 * PIECE_MOST_MS / PACED_MOST_MS) as u64;
+        (
+            within(self.in_place_rate_set.or(in_place), 0, PACED_WORK),
+            within(self.dry_rate_set.or(dry), proven, DRY_LEAST),
+        )
     }
 
     /// A render's least share of a kind of a stroke's work (`least`), the GPU's rate at it as
@@ -10002,6 +10836,9 @@ impl Canvas {
     /// once (not a stroke laid again, or catching up, which the renders that show the canvas lay).
     fn render_piece(&mut self, gpu: &Gpu, doc: &mut Document, target: Option<Target<'_>>) -> bool {
         let started = std::time::Instant::now();
+        let passed_before = self.rule_passed;
+        let waited_before = self.second_waited;
+        self.second_afresh = false;
         // the brush images given as strokes began, before anything reads them
         self.put_images_due(gpu);
         self.sync_layers(gpu, doc);
@@ -10045,13 +10882,17 @@ impl Canvas {
         // and some of what waits, within what the GPU gets through in a while (see `PACED_MOST_MS`),
         // in pieces no bigger where cutting them changes nothing (a part laid by its rule and not
         // carried from lot to lot rounds each piece's sums: cut only as it always is)
-        let (queued_in_place, queued_dry) = paced_work(&ops, self.full());
+        let (queued_in_place, queued_dry) = paced_work(&ops, self.full(), self.second_share);
         self.caps_now = !self.drawn_replaced;
         // (a frame that waited for the GPU finds the render before it done as it begins: the GPU
         // was at that one all the while)
         let gpu_was_busy = self.waited_for_gpu;
         self.kept_up_with_this_brush();
-        let dry_most = self.dry_most(gpu, target_shown, queued_dry, gpu_was_busy);
+        let (dry_most, dry_ever) = self.dry_most(gpu, target_shown, queued_dry, gpu_was_busy);
+        // (a second caught up where its stroke comes, work the queue doesn't tell, comes besides what
+        // else came, within all the GPU gets through)
+        let dry_within = |reached: u64| dry_most.saturating_add(reached).min(dry_ever);
+        let reaching = |op: &Op| if let Op::ReachSecond { work, .. } = op { *work } else { 0 };
         let most = self.work_at_once.min(relay_most);
         let (in_place_piece, dry_piece) = self.pieces_within(target_shown);
         let cuts = (in_place_piece, most, most.min(dry_most).min(dry_piece));
@@ -10080,16 +10921,26 @@ impl Canvas {
         // of it the frame laid
         let (ops, held_back) = {
             let (mut taken, mut count) = (Vec::with_capacity(ops.len()), 0u64);
-            let (mut in_place_taken, mut dry_taken) = (0u64, 0u64);
+            let (mut in_place_taken, mut dry_taken, mut reached) = (0u64, 0u64, 0u64);
             let mut in_place_stamps = 0u64;
             let mut ops = ops.into_iter();
             let mut op_slots = op_slots.into_iter();
             let mut worked = fixed;
             let mut held_back = false;
-            while let Some(op) = ops.next() {
+            // (what a dual brush's second that waits for its stroke makes of each: the tiles caught
+            // up before it, and how much of its work is laid; see `second_waits.rs`)
+            let mut plan = self.second_plan(most.min(dry_ever).min(dry_piece));
+            let mut planned: VecDeque<Op> = VecDeque::new();
+            loop {
+                let mut slots = 0;
+                if planned.is_empty() {
+                    let Some(op) = ops.next() else { break };
+                    self.plan_second(&mut plan, op, ops.as_slice(), &mut planned);
+                    slots = op_slots.next().unwrap_or(0).saturating_mul(planned.len());
+                }
+                let Some(op) = planned.pop_front() else { break };
                 let n = if let Op::Stamps { instances, .. } = &op { instances.len() as u64 } else { 0 };
-                let slots = op_slots.next().unwrap_or(0);
-                let past_slots = matches!(op, Op::Stamps { .. })
+                let past_slots = matches!(op, Op::Stamps { .. } | Op::ReachSecond { .. })
                     && !taken.is_empty()
                     && worked.saturating_add(slots) > uniforms_most;
                 if past_slots {
@@ -10112,16 +10963,15 @@ impl Canvas {
                         in_place_taken = in_place_taken.saturating_add(work);
                         past
                     }
-                    Op::Stamps { instances, style, second, .. } if !style.in_place() || *second => {
-                        let work = stamps_work(instances, full, false);
-                        let past = dry_taken > 0 && dry_taken.saturating_add(work) > dry_most;
+                    op => dry_work(op, full).is_some_and(|work| {
+                        reached = reached.saturating_add(reaching(op));
+                        let past = dry_taken > 0 && dry_taken.saturating_add(work) > dry_within(reached);
                         dry_taken = dry_taken.saturating_add(work);
                         past
-                    }
-                    _ => false,
+                    }),
                 };
                 if past_share || past_slots || past_in_place || (count > 0 && count.saturating_add(n) > most_stamps) {
-                    let rest: Vec<Op> = std::iter::once(op).chain(ops.by_ref()).collect();
+                    let rest = put_back(std::iter::once(op).chain(planned).chain(ops.by_ref()));
                     self.ops.splice(0..0, rest);
                     held_back = true;
                     break;
@@ -10201,6 +11051,7 @@ impl Canvas {
         let mut smudge_uniforms = UniformData::default();
         let mut wet_uniforms = UniformData::default();
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("canvas") });
+        self.pass_is(&mut encoder, crate::pass_times::Pass::Other);
         self.sent_whole();
 
         let mut next_instance = 0u32;
@@ -10231,7 +11082,7 @@ impl Canvas {
         // than that (as fast as each was seen to go), past the least of each: laid apart, a big
         // dual brush's paint and second came to twice that, its second's coming while its paint
         // caught up
-        let mut dry_laid = 0u64;
+        let (mut dry_laid, mut dry_reached) = (0u64, 0u64);
         let in_place_rate =
             self.in_place_rate_set.or(self.in_place_rate).filter(|_| target_shown && self.in_place_paced);
         let dry_rate = self.dry_rate_set.or(self.dry_rate).filter(|_| target_shown && self.dry_paced);
@@ -10251,6 +11102,10 @@ impl Canvas {
         self.catching_up = false;
         let mut ops = ops.into_iter().peekable();
         while let Some(op) = ops.next() {
+            self.pass_is(&mut encoder, crate::pass_times::Pass::Other);
+            if !matches!(op, Op::ReachSecond { .. }) {
+                self.second_reaching = 0;
+            }
             // (the uniforms of the work recorded so far given first, should a smudge window of
             // this op's go in a submission of its own: only paint laid in place lays windows)
             if self.smudge.is_some() || matches!(&op, Op::Stamps { style, .. } if style.in_place()) {
@@ -10262,12 +11117,11 @@ impl Canvas {
             if !joins {
                 self.synthesize_due(gpu, &mut encoder, &mut smudge_uniforms);
             }
-            if let (Some(until), Op::Stamps { instances, style, second, .. }) = (relay_until, &op) {
+            if let (Some(until), Op::Stamps { .. } | Op::ReachSecond { .. }) = (relay_until, &op) {
                 // (paint laid in place keeps to its own pace, see `in_place_most`)
-                let dry = !style.in_place() || *second;
-                let work = if dry { stamps_work(instances, full, false) } else { 0 };
+                let work = dry_work(&op, full).unwrap_or(0);
                 if relaid && (std::time::Instant::now() >= until || relay_laid.saturating_add(work) > relay_most) {
-                    let rest: Vec<Op> = std::iter::once(op).chain(ops.by_ref()).collect();
+                    let rest = put_back(std::iter::once(op).chain(ops.by_ref()));
                     self.hold_or_catch_up(&rest, true);
                     self.ops.splice(0..0, rest);
                     break;
@@ -10283,10 +11137,10 @@ impl Canvas {
                     || lists_in_flight.iter().map(|(_, bytes)| bytes).sum::<u64>() >= self.rule_lists_at_once);
             if target_shown
                 && recorded_stamps
-                && matches!(&op, Op::Stamps { tip: false, .. })
+                && matches!(&op, Op::Stamps { tip: false, .. } | Op::ReachSecond { .. })
                 && (share_over || started.elapsed() >= self.record_most)
             {
-                let rest: Vec<Op> = std::iter::once(op).chain(ops.by_ref()).collect();
+                let rest = put_back(std::iter::once(op).chain(ops.by_ref()));
                 self.hold_or_catch_up(&rest, relay_until.is_some());
                 self.ops.splice(0..0, rest);
                 break;
@@ -10306,7 +11160,7 @@ impl Canvas {
                     && in_place_laid.saturating_add(work) > least.max(self.kept_up_floor(true))
                     && (in_place_laid > 0 || least == IN_PLACE_LEAST);
                 if past_own || past_both {
-                    let rest: Vec<Op> = std::iter::once(op).chain(ops.by_ref()).collect();
+                    let rest = put_back(std::iter::once(op).chain(ops.by_ref()));
                     self.hold_or_catch_up(&rest, relay_until.is_some());
                     self.ops.splice(0..0, rest);
                     break;
@@ -10314,19 +11168,17 @@ impl Canvas {
                 in_place_laid = in_place_laid.saturating_add(work);
                 spent_ms += ms;
             }
-            if let Op::Stamps { instances, style, second, .. } = &op
-                && (!style.in_place() || *second)
-            {
-                let work = stamps_work(instances, full, false);
+            if let Some(work) = dry_work(&op, full) {
                 let ms = dry_rate.map_or(0.0, |rate| work as f64 / rate);
-                let past_own = dry_laid > 0 && dry_laid.saturating_add(work) > dry_most;
+                dry_reached = dry_reached.saturating_add(reaching(&op));
+                let past_own = dry_laid > 0 && dry_laid.saturating_add(work) > dry_within(dry_reached);
                 let least = self.least_share(DRY_LEAST, dry_beside, self.dry_rate_set.is_some());
                 let past_both = spent_ms > 0.0
                     && spent_ms + ms > PACED_MOST_MS
                     && dry_laid.saturating_add(work) > least.max(self.dry_floor())
                     && (dry_laid > 0 || least == DRY_LEAST);
                 if past_own || past_both {
-                    let rest: Vec<Op> = std::iter::once(op).chain(ops.by_ref()).collect();
+                    let rest = put_back(std::iter::once(op).chain(ops.by_ref()));
                     self.hold_or_catch_up(&rest, relay_until.is_some());
                     self.ops.splice(0..0, rest);
                     break;
@@ -10342,6 +11194,7 @@ impl Canvas {
                         self.unshown_laid += instances.len() as u64;
                     }
                 }
+                Op::ReachSecond { .. } => relaid = true,
                 Op::Commit(_) | Op::Cancel => relay_until = None,
                 _ => {}
             }
@@ -10357,7 +11210,7 @@ impl Canvas {
                 && self.smudge.as_ref().is_none_or(|s| s.layer != *layer)
                 && committed.contains(layer)
             {
-                let rest: Vec<Op> = std::iter::once(op).chain(ops.by_ref()).collect();
+                let rest = put_back(std::iter::once(op).chain(ops.by_ref()));
                 self.ops.splice(0..0, rest);
                 deferred = true;
                 break;
@@ -10366,6 +11219,7 @@ impl Canvas {
             // begins or ends, or a picture is laid over)
             if ended >= self.strokes_at_once && matches!(op, Op::Stamps { .. } | Op::Commit(_) | Op::Over { .. }) {
                 self.strokes_in_a_piece = self.strokes_in_a_piece.max(ended);
+                self.settle_second(gpu, &mut encoder, &mut uniforms);
                 let uniforms = (&mut uniforms, &mut smudge_uniforms, &mut wet_uniforms);
                 self.send_piece(gpu, &mut encoder, uniforms, &mut lists_in_flight);
                 (recorded, ended) = (0, 0);
@@ -10376,9 +11230,14 @@ impl Canvas {
             }
             // what is recorded goes first if this would make it too much for one piece, or (laying
             // a stroke again) once it has taken a while to record, so the GPU starts on it
-            if let Op::Stamps { instances, style, second, .. } = &op {
-                let in_place = style.in_place() && !second;
-                let laid = stamps_work(instances, self.full(), in_place);
+            let in_place = match &op {
+                Op::Stamps { instances, style, second: false, .. } if style.in_place() => {
+                    Some(stamps_work(instances, full, true))
+                }
+                _ => None,
+            };
+            if let Some(laid) = in_place.or_else(|| dry_work(&op, full)) {
+                let in_place = in_place.is_some();
                 let piece = if in_place { in_place_piece } else { dry_piece };
                 let work = as_of_whole(laid, piece, self.work_at_once);
                 let due = relay_until.is_some() && self.relay_paced && relay_sent_at.elapsed() >= RELAY_SEND_EVERY;
@@ -10386,6 +11245,8 @@ impl Canvas {
                 let lists = self.rule_lists.taken.saturating_add(self.fragments.rule_taken) >= self.rule_lists_at_once;
                 if recorded > 0 && (recorded.saturating_add(work) > self.work_at_once || due || lists) {
                     self.strokes_in_a_piece = self.strokes_in_a_piece.max(ended);
+                    // (what a second waited with among it is laid with it)
+                    self.settle_second(gpu, &mut encoder, &mut uniforms);
                     let uniforms = (&mut uniforms, &mut smudge_uniforms, &mut wet_uniforms);
                     self.send_piece(gpu, &mut encoder, uniforms, &mut lists_in_flight);
                     (recorded, ended) = (0, 0);
@@ -10399,6 +11260,15 @@ impl Canvas {
                     now.1 = now.1.saturating_add(laid);
                 }
             }
+            // a dual brush's second that waits for its stroke is laid where the stroke has been
+            // before anything reads it or puts it aside, and wherever it reaches where it can't go
+            // on waiting (see `second_waits.rs`)
+            if self.ends_waiting(&op) {
+                self.second_waits_no_more(gpu, &mut encoder, &mut uniforms);
+            }
+            if matches!(op, Op::SaveSecondTip(_) | Op::SaveHeld { second: true, .. } | Op::Commit(_)) {
+                self.settle_second(gpu, &mut encoder, &mut uniforms);
+            }
             // a paced canvas sends a stroke's end as a piece of its own: no stamps' work, and on a
             // slow GPU among its slowest
             if self.paced && recorded > 0 && matches!(op, Op::Commit(_)) {
@@ -10410,6 +11280,7 @@ impl Canvas {
             }
             if let Op::Commit(stroke) = &op {
                 committed.push(stroke.layer);
+                self.commit_laid = stroke.number;
             }
             // the step a stroke put into its layer makes, noted for `step_of_stroke`
             let ending = match &op {
@@ -10419,6 +11290,7 @@ impl Canvas {
             // a stroke ends: the next has a second only if it says so
             if matches!(op, Op::Commit(_) | Op::Cancel) {
                 self.queued_second = None;
+                self.second_waits = None;
                 self.smudge_refused = false;
                 // (its stroke cleared as it goes into its layer, its second as the next begins)
                 self.end_carried();
@@ -10444,6 +11316,7 @@ impl Canvas {
                     let stamps = (instances.as_slice(), wet.as_slice(), times.as_slice(), picks.as_slice());
                     let uniforms = (&mut smudge_uniforms, &mut wet_uniforms);
                     let how = (clear, tip, false, defer_synthesis);
+                    self.pass_is(&mut encoder, crate::pass_times::Pass::InPlace);
                     self.smudge_stamps(gpu, &mut encoder, uniforms, stamps, &style, layer, how);
                 }
                 // (not `on`: its tip isn't laid, nor its second's put together)
@@ -10480,8 +11353,11 @@ impl Canvas {
                     Some(smudge) => smudge.stale = smudge.stale.union(rect),
                     None => self.second_unsynthesized = self.second_unsynthesized.union(rect),
                 },
+                Op::ReachSecond { tiles, work } => self.second_reached(&tiles, work),
+                Op::SecondAfresh => self.second_afresh = true,
                 Op::DropSecond => {
                     self.queued_second = None;
+                    self.second_waits = None;
                     self.carried[1].forget();
                     self.second_marks = None;
                     // paint laid apart is laid alone from here (and put together so all over again)
@@ -10492,10 +11368,11 @@ impl Canvas {
                         smudge.stale_whole = true;
                     }
                 }
-                Op::ClearSecond(second) => {
+                Op::ClearSecond(second, waits) => {
                     self.queued_second = Some(second);
                     self.carried[1].forget();
                     self.second_cleared();
+                    self.second_begins(waits);
                     self.second_unsynthesized = IRect::EMPTY;
                     let (texture, view) = self.second_stroke.get(gpu);
                     drop(render_pass(
@@ -10505,6 +11382,27 @@ impl Canvas {
                         wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
                     ));
                     self.clear_built_up(&mut encoder, texture);
+                }
+                // its second's that waits for its stroke: kept, and laid where the stroke has been
+                // when it is next wanted
+                Op::Stamps { instances, style, clear, second: true, tip: false, layer, work, .. }
+                    if self.second_waits.is_some() =>
+                {
+                    next_instance = next_instance.saturating_add(u32::try_from(instances.len()).unwrap_or(u32::MAX));
+                    let reach = stamps_reach(&instances).intersect(full);
+                    self.dirty = self.dirty.union(self.second_shows(reach, !clear, layer));
+                    if clear {
+                        let (texture, view) = self.second_stroke.get(gpu);
+                        let load = wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT);
+                        drop(render_pass(&mut encoder, "stamps clear", view, load));
+                        self.clear_built_up(&mut encoder, texture);
+                    }
+                    // (carried, it keeps no marks to go back to: see `second_marks.rs`)
+                    self.second_marks = None;
+                    let afresh = std::mem::take(&mut self.second_afresh);
+                    let lots = (self.work_at_once, most_stamps);
+                    self.second_waits_with(gpu, &instances, (style, layer), clear.then_some(afresh), lots);
+                    self.second_waited.laid += work.unwrap_or(0);
                 }
                 Op::Stamps { instances, wet, times, style, clear, pencil, second, carry, tip, layer, .. } => {
                     let count = u32::try_from(instances.len()).unwrap_or(u32::MAX);
@@ -10522,30 +11420,13 @@ impl Canvas {
                         .flatten();
                     match parts {
                         Some(parts) => self.parted.extend(parts),
-                        None => self.dirty = self.dirty.union(reach.intersect(full)),
+                        None => {
+                            let shown = self.second_shows(reach.intersect(full), second && !clear && !tip, layer);
+                            self.dirty = self.dirty.union(shown);
+                        }
                     }
-                    let (grain, grain_scale, grain_depth) =
-                        style.moving_grain().map_or((-1, 1.0, 0.0), |(g, s, d)| (g as i32, s, d));
                     let own_grain = self.full_grain_bind(device, &style);
-                    let offset = uniforms.push(&StampUniform {
-                        canvas_size: [self.width as f32, self.height as f32],
-                        hardness: style.hardness.clamp(0.0, 1.0),
-                        shape: style.shape.map_or(-1, |s| s as i32),
-                        color: [style.color[0], style.color[1], style.color[2], 1.0],
-                        grain,
-                        grain_scale,
-                        grain_depth,
-                        grain_brightness: style.grain_brightness,
-                        grain_contrast: style.grain_contrast,
-                        grain_rotation: style.grain_rotation,
-                        grain_blend: style.grain_blend,
-                        grain_sharp: u32::from(style.grain_sharp),
-                        shape_sharp: u32::from(style.shape_sharp),
-                        shape_lod_cap: style.shape_lod_cap,
-                        grain_side: style.grain_side,
-                        tip_kind: style.tip_kind as u32,
-                        secondary: [style.secondary[0], style.secondary[1], style.secondary[2], 1.0],
-                    });
+                    let offset = uniforms.push(&self.stamp_uniform(&style));
                     let load = if clear { wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT) } else { wgpu::LoadOp::Load };
                     // a stroke building up gradually or towards its transfer takes its rule pixel
                     // by pixel, where the GPU runs it; without compute passes, in fragment passes
@@ -10581,6 +11462,7 @@ impl Canvas {
                         self.second_cleared();
                     }
                     if second && !tip {
+                        self.pass_is(&mut encoder, crate::pass_times::Pass::SecondMarks);
                         self.mark_second(
                             gpu,
                             &mut encoder,
@@ -10590,6 +11472,7 @@ impl Canvas {
                         );
                     }
                     if in_fragments {
+                        self.pass_is(&mut encoder, crate::pass_times::Pass::Fragments);
                         if clear {
                             drop(render_pass(&mut encoder, "stamps clear", &target, load));
                             self.clear_built_up(&mut encoder, &texture);
@@ -10607,28 +11490,42 @@ impl Canvas {
                             );
                         }
                     } else if let (Some(rule), true) = (rule, count > 0) {
+                        self.rule_kind =
+                            if second { crate::pass_times::Pass::RuleSecond } else { crate::pass_times::Pass::Rule };
+                        self.pass_is(&mut encoder, self.rule_kind);
                         if clear {
                             drop(render_pass(&mut encoder, "stamps clear", &target, load));
                         }
                         let brush = own_grain.clone().unwrap_or_else(|| self.brush_bind.clone());
-                        let (most, all) = (self.work_at_once, vec![(0..instances.len(), false)]);
+                        // (its lots begun where the part laid whole would begin them, once what it is
+                        // carried in is made)
+                        let carry = carry && self.carry_made(gpu, part);
                         let lots = match self.carried.get_mut(part).filter(|_| carry) {
-                            Some(carried) => carried.lots(&instances, full, most, most_stamps),
-                            None => all,
+                            Some(carried) => {
+                                let most = self.lot_work.unwrap_or(self.work_at_once);
+                                carried.begin_lots(&instances, full, (most, most_stamps))
+                            }
+                            None => Vec::new(),
                         };
-                        for (run, begins) in lots {
-                            let from = first.saturating_add(u32::try_from(run.start).unwrap_or(u32::MAX));
-                            self.lay_by_rule(
-                                gpu,
-                                &mut encoder,
-                                (offset, &brush),
-                                instances.get(run).unwrap_or_default(),
-                                from,
-                                (&texture, &target, &before),
-                                (rule, carry.then_some((part, begins))),
-                            );
-                        }
+                        // (a second waiting for its stroke: its tip where the stroke has been)
+                        let on = self.second_laid_on().filter(|_| second);
+                        let stamps = self.stamp_buffer.clone();
+                        self.lay_by_rule(
+                            gpu,
+                            &mut encoder,
+                            (offset, &brush),
+                            (&stamps, &instances, first),
+                            (&texture, &target, &before),
+                            RuleLaid {
+                                rule,
+                                reach: TipReach::of(&style),
+                                carry: carry.then_some(part),
+                                lots: &lots,
+                                only: on.as_ref().map(|on| Only { early: 0, new: on, all: on }),
+                            },
+                        );
                     } else {
+                        self.pass_is(&mut encoder, crate::pass_times::Pass::Stamps);
                         let before = self.before_bind(gpu, &before);
                         let mut pass = render_pass(&mut encoder, "stamps", &target, load);
                         if count > 0 {
@@ -10665,6 +11562,8 @@ impl Canvas {
                             None if tip => {}
                             None => self.second_unsynthesized = self.second_unsynthesized.union(rect),
                         }
+                        // (laid again over tiles its stroke comes to before it is taken off)
+                        self.second_laid_over(instances);
                     }
                 }
                 Op::RegionParts { parts, colour } => {
@@ -10794,6 +11693,7 @@ impl Canvas {
                         );
                     }
                     self.save_second_tip_built_up(gpu, &mut encoder, &second, rect);
+                    self.second_put_aside(false, rect);
                 }
                 Op::UntipSecond(rect) => {
                     let second = self.second_stroke.get(gpu).0.clone();
@@ -10806,6 +11706,7 @@ impl Canvas {
                         );
                     }
                     self.untip_second_built_up(gpu, &mut encoder, &second, rect);
+                    self.second_put_back(false);
                 }
                 Op::SaveHeld { second, rect } => {
                     let of = if second { self.second_stroke.get(gpu).0.clone() } else { self.stroke.clone() };
@@ -10829,6 +11730,9 @@ impl Canvas {
                             extent(width, height),
                         );
                     }
+                    if second {
+                        self.second_put_aside(true, rect);
+                    }
                 }
                 Op::UntipHeld { second, rect } => {
                     let of = if second { self.second_stroke.get(gpu).0.clone() } else { self.stroke.clone() };
@@ -10839,6 +11743,9 @@ impl Canvas {
                             copy_at(&of, rect.x0, rect.y0),
                             extent(rect.width(), rect.height()),
                         );
+                    }
+                    if second {
+                        self.second_put_back(true);
                     }
                 }
                 Op::Undo => {
@@ -11635,6 +12542,8 @@ impl Canvas {
                 self.stroke_step = Some((number, self.steps_made));
             }
         }
+        // a second that waits for its stroke laid where the stroke has been, to be shown
+        self.settle_second(gpu, &mut encoder, &mut uniforms);
         // work held back before it was gone through (past one upload, or this render's share) or in
         // it (OpenGL's stroke waiting for its own render), in a render that shows the canvas, waits
         // for the renders after as the work it holds back does: the picture held as it was while a
@@ -11652,8 +12561,8 @@ impl Canvas {
         if history_changed {
             self.collect_layers(doc);
         }
-        // a stroke's own grain goes with it once it has ended
-        if self.active.is_none() && self.stroke_grain.take().is_some() {
+        // a stroke's own grain goes with it once it has ended and is all laid
+        if self.stroke_shown().is_none() && self.stroke_grain.take().is_some() {
             self.bind_brush_images(device);
         }
 
@@ -11674,6 +12583,7 @@ impl Canvas {
         // while caches are remade, or a stroke laid again over several renders, the composite stays
         // as it was, what changed kept for after
         if self.remake.is_none() && !self.relaying {
+            self.pass_is(&mut encoder, crate::pass_times::Pass::Composite);
             if !dirty.is_empty() {
                 self.tell_composite_path(gpu);
                 self.composite(gpu, doc, &mut encoder, &mut uniforms, dirty);
@@ -11698,6 +12608,7 @@ impl Canvas {
                 self.copies.changed(part);
             }
             let dirty = parts.iter().fold(dirty, |all, part| all.union(*part));
+            self.pass_is(&mut encoder, crate::pass_times::Pass::Other);
             // and what the screen shows of it while traced
             let was = self.trace.as_ref().and_then(|t| t.shows);
             self.draw_trace(gpu, doc, &mut encoder, &mut uniforms, dirty);
@@ -11753,6 +12664,8 @@ impl Canvas {
             gpu.queue.write_buffer(&outline.uniform, 0, bytemuck::bytes_of(&uniform));
         }
         if let Some(target) = target {
+            self.pass_is(&mut encoder, crate::pass_times::Pass::Display);
+            self.pass_frames = self.pass_frames.saturating_add(1);
             // what the glass shows is worked out first: drawn in the display's own pass, a tiled
             // GPU needn't write the whole target out and read it back for a pass of its own
             let shows = |b: &Backdrop<'_>| !(b.regions.is_empty() && b.windows.is_empty()) && b.sigma > 0.0;
@@ -11771,7 +12684,9 @@ impl Canvas {
         self.write_uniforms(gpu, &uniforms);
         let at = std::time::Instant::now();
         self.note_piece();
-        crate::slow_model::laid(&gpu.device, in_place_laid, dry_laid, target_shown && !self.a_share);
+        let passed = self.rule_passed.saturating_sub(passed_before);
+        crate::slow_model::laid(&gpu.device, (in_place_laid, dry_laid, passed), target_shown && !self.a_share);
+        self.passes_sent(gpu, &mut encoder, None);
         let sent = gpu.queue.submit([encoder.finish()]);
         self.sent_whole();
         self.strokes_in_a_piece = self.strokes_in_a_piece.max(ended);
@@ -11815,8 +12730,9 @@ impl Canvas {
             (self.render_laid.0.saturating_add(in_place_laid), self.render_laid.1.saturating_add(dry_laid));
         self.work_laid = (self.work_laid.0.saturating_add(in_place_laid), self.work_laid.1.saturating_add(dry_laid));
         self.render_sent = self.render_sent.saturating_add(1);
+        self.second_shared(waited_before);
         // what is left for the renders after: what comes before the next is what came since
-        (self.in_place_held, self.dry_held) = paced_work(&self.ops, full);
+        (self.in_place_held, self.dry_held) = paced_work(&self.ops, full, self.second_share);
         if relay_laid > 0
             && self.relay_sent.is_none()
             && let Some(tracked) = tracked
@@ -11906,8 +12822,11 @@ impl Canvas {
                 .is_some_and(|l| l.texture.usage().contains(wgpu::TextureUsages::STORAGE_BINDING));
         // (and to take off its tip laid in place, see `Canvas::set_in_place_tip`)
         let relays = self.may_lay_again;
+        // (with what the stroke before worked in, where the canvas keeps it)
+        let (kept_wet, kept_marks) =
+            self.kept_stroke.take().map_or((None, None), |kept| kept.take(encoder, tile, keeps.amount));
         let rewind = (wet_paint && self.rewinds && (relays || self.tips_ahead) && !in_fragments && store.is_none())
-            .then(|| rewind::Rewind::new(self.low_memory(), self.rewind_most, tile, relays));
+            .then(|| rewind::Rewind::new(self.low_memory(), self.rewind_most, tile, relays).taking(kept_marks));
         self.smudge = Some(Smudge {
             layer: target,
             into: store.as_ref().map_or(target, |s| s.planes[0]),
@@ -11927,7 +12846,7 @@ impl Canvas {
             tile,
             window: None,
             may_reside_wet,
-            wet_textures: None,
+            wet_textures: kept_wet.filter(|_| may_reside_wet),
             frag_window: None,
             laid: false,
             stalled: false,
@@ -12308,7 +13227,12 @@ impl Canvas {
         }
         self.note_synthesized(rect);
         let second = (dual != 0).then(|| self.second_stroke.get(gpu).1.clone());
+        let was = self.pass_times().as_ref().and_then(|t| t.last());
+        self.pass_is(encoder, crate::pass_times::Pass::InPlace);
         self.lay_pieces(gpu, encoder, params, &pieces, (&brush, second.as_ref()));
+        if let Some(was) = was {
+            self.pass_is(encoder, was);
+        }
     }
 
     /// Puts together what is due (see `synthesis_due`).
@@ -12699,8 +13623,12 @@ impl Canvas {
                 self.smudge_put_back(gpu, encoder);
                 self.dirty = self.full();
             }
+            let mut ended = self.smudge.take();
+            if self.keeps_stroke {
+                self.kept_stroke = ended.as_mut().map(|smudge| Box::new(smudge::KeptStroke::of(smudge)));
+            }
             // a store it made for nothing goes again
-            if let Some(smudge) = self.smudge.take()
+            if let Some(smudge) = ended
                 && let Some(made) = smudge.store.and_then(|s| s.made)
             {
                 self.swap_stores(vec![(smudge.layer, made)]);
@@ -14517,7 +15445,8 @@ impl Canvas {
         uniforms: &mut UniformData,
     ) -> wgpu::SubmissionIndex {
         let fresh = gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("canvas") });
-        let done = std::mem::replace(encoder, fresh);
+        let mut done = std::mem::replace(encoder, fresh);
+        self.passes_sent(gpu, &mut done, Some(encoder));
         self.write_uniforms(gpu, uniforms);
         let sent = gpu.queue.submit([done.finish()]);
         *uniforms = UniformData::default();
@@ -14532,6 +15461,7 @@ impl Canvas {
         self.window_unsent.store(false, Ordering::Relaxed);
         self.uniforms_given.store(0, Ordering::Relaxed);
         self.passes_given = 0;
+        self.second_stamps_next = 0;
     }
 
     /// Gives the GPU the render's own `uniforms` recorded so far, ahead of the submission they go
@@ -14555,7 +15485,34 @@ impl Canvas {
         }
     }
 
-    /// Lays `instances` (the frame's stamps from `first` on, uploaded already) into `target` by
+    /// What the shaders laying stamps in `style` are given of it.
+    fn stamp_uniform(&self, style: &StrokeStyle) -> StampUniform {
+        let (grain, grain_scale, grain_depth) =
+            style.moving_grain().map_or((-1, 1.0, 0.0), |(g, s, d)| (g as i32, s, d));
+        StampUniform {
+            canvas_size: [self.width as f32, self.height as f32],
+            hardness: style.hardness.clamp(0.0, 1.0),
+            shape: style.shape.map_or(-1, |s| s as i32),
+            color: [style.color[0], style.color[1], style.color[2], 1.0],
+            grain,
+            grain_scale,
+            grain_depth,
+            grain_brightness: style.grain_brightness,
+            grain_contrast: style.grain_contrast,
+            grain_rotation: style.grain_rotation,
+            grain_blend: style.grain_blend,
+            grain_sharp: u32::from(style.grain_sharp),
+            shape_sharp: u32::from(style.shape_sharp),
+            shape_lod_cap: style.shape_lod_cap,
+            grain_side: style.grain_side,
+            tip_kind: style.tip_kind as u32,
+            secondary: [style.secondary[0], style.secondary[1], style.secondary[2], 1.0],
+            rule_near: rule_near(style, self.passes_near),
+            room: [0; 3],
+        }
+    }
+
+    /// Lays `instances` (in `stamps` from `first` on, uploaded already) into `target` by
     /// their stroke's `rule` pixel by pixel (see [`by_rule`]): a part of the canvas at most
     /// [`RULE_PART`] pixels a side at a time (smaller where its list of tiles would hold more than
     /// a list may: see [`rule_lists`]), each pixel going through the stamps over its tile in order
@@ -14589,29 +15546,50 @@ impl Canvas {
         gpu: &Gpu,
         encoder: &mut wgpu::CommandEncoder,
         (uniform, brush): (u32, &wgpu::BindGroup),
-        instances: &[StampInstance],
-        first: u32,
+        (stamps, instances, first): (&wgpu::Buffer, &[StampInstance], u32),
         (texture, target, before): (&wgpu::Texture, &wgpu::TextureView, &wgpu::TextureView),
-        (rule, carry): (u32, Option<(usize, bool)>),
+        laid: RuleLaid<'_>,
     ) {
+        // (its lots no more at once than a list takes well)
+        if laid.lots.len() > RULE_LOTS_MOST {
+            for lots in laid.lots.chunks(RULE_LOTS_MOST) {
+                let from = lots.first().map_or(0, |lot| lot.from);
+                let after = laid.lots.iter().map(|lot| lot.from).find(|&at| lots.last().is_some_and(|l| at > l.from));
+                let run = instances.get(from..after.unwrap_or(instances.len())).unwrap_or_default();
+                let lots: Vec<LotLaid> = lots.iter().map(|lot| LotLaid { from: lot.from - from, ..*lot }).collect();
+                let only = laid.only.map(|only| Only { early: only.early.saturating_sub(from), ..only });
+                let first = first.saturating_add(u32::try_from(from).unwrap_or(u32::MAX));
+                let laid = RuleLaid { lots: &lots, only, ..laid };
+                self.lay_by_rule(gpu, encoder, (uniform, brush), (stamps, run, first), (texture, target, before), laid);
+            }
+            return;
+        }
+        let RuleLaid { rule, reach, carry, lots, only } = laid;
+        let shaped = reach.shaped;
         let pipelines = Arc::clone(&self.pipelines);
         let Some(compute) = pipelines.compute.as_ref() else { return };
-        let carry = carry.and_then(|(part, begins)| {
-            let made = self.carried_made(gpu, part);
-            let carried = self.carried.get_mut(part)?;
-            if !made {
-                self.carry_refused = true;
-                carried.forget();
-            } else if begins {
-                carried.begin_lot();
-            }
-            carried.used |= made;
-            made.then_some(part)
-        });
+        let reach = self.lists_tight.then_some(reach);
+        // (where its full floats can't be made, laid as any other part is)
+        let carry = carry.filter(|&part| self.carry_made(gpu, part));
         let images = compute.rule_out == crate::RuleOut::Images;
+        let in_place = compute.rule_out == crate::RuleOut::InPlace;
+        // (laid in place, the stroke and a carried part's full floats are read and written as
+        // storage textures, which they must be made as: see `texture`)
+        if in_place {
+            let storage = |t: &wgpu::Texture| t.usage().contains(wgpu::TextureUsages::STORAGE_BINDING);
+            let carried_ok = carry.and_then(|part| self.carried.get(part)).and_then(|c| c.texture.as_ref());
+            if !storage(texture) || carried_ok.is_some_and(|(t, _)| !storage(t)) {
+                if !std::mem::replace(&mut self.rule_lists.told, true) {
+                    log::error!("stamps laid by their rule are left out: their stroke can't be laid in place");
+                }
+                self.work_left_out = true;
+                return;
+            }
+        }
         // (on a GPU whose rule passes write storage textures, its half floats and a carried part's
         // full floats each in a texture of its own)
         let out = match (carry, images) {
+            _ if in_place => Some(RulePartOut::InPlace),
             (Some(_), false) => self.carry_out.clone().map(RulePartOut::Buffer),
             (None, false) => self.rule_out.clone().map(RulePartOut::Buffer),
             (Some(_), true) => self
@@ -14627,43 +15605,40 @@ impl Canvas {
         let carried = carry.and_then(|part| self.carried.get(part)).and_then(|c| c.texture.clone());
         let limits = gpu.device.limits();
         let room = limits.max_storage_buffer_binding_size.min(limits.max_buffer_size) / 4;
-        // (a carried part's list ends with its tiles' bits)
-        let trailer = if carry.is_some() { (RULE_PART / RULE_TILE).pow(2).div_ceil(32) as usize } else { 0 };
-        let most = self.rule_list_most.min(usize::try_from(room).unwrap_or(usize::MAX)).saturating_sub(trailer);
+        let most = self.rule_list_most.min(usize::try_from(room).unwrap_or(usize::MAX));
         let binds = RuleBinds {
             uniforms: self.uniform_buffer.clone(),
-            stamps: self.stamp_buffer.clone(),
+            stamps: stamps.clone(),
             target: target.clone(),
             out: out.clone(),
             carried: carried.as_ref().map(|(_, view)| view.clone()),
             before: before.clone(),
         };
+        // (a stroke of shapes batched where the GPU lays so: see `ComputePipelines`)
+        let plain_batched = compute.stamp_rule_batched.as_ref().filter(|_| shaped);
+        let carried_batched = compute.stamp_rule_carried_batched.as_ref().filter(|_| shaped);
         let (layout, pipelines) = match carry {
-            Some(_) => (&compute.rule_carry_layout, &compute.stamp_rule_carried),
-            None => (&compute.rule_layout, &compute.stamp_rule),
+            Some(_) => (&compute.rule_carry_layout, carried_batched.unwrap_or(&compute.stamp_rule_carried)),
+            None => (&compute.rule_layout, plain_batched.unwrap_or(&compute.stamp_rule)),
         };
         // (the pass made for the rule: see `ComputePipelines`)
         let Some(pipeline) = pipelines.get(rule.wrapping_sub(1) as usize) else { return };
         let full = self.full();
         let mut bounds = instances.iter().fold(IRect::EMPTY, |b, s| b.union(quad_reach(s))).intersect(full);
-        if carry.is_some() && !bounds.is_empty() {
-            // on the canvas's tiles, so that each tile's full floats are written whole or not at all
-            let tile = RULE_TILE as i32;
-            let snapped = IRect {
-                x0: bounds.x0.div_euclid(tile) * tile,
-                y0: bounds.y0.div_euclid(tile) * tile,
-                x1: (bounds.x1 + tile - 1).div_euclid(tile) * tile,
-                y1: (bounds.y1 + tile - 1).div_euclid(tile) * tile,
-            };
-            bounds = snapped.intersect(full);
+        if let Some(only) = only {
+            let on = if only.early < instances.len() { only.all } else { only.new };
+            bounds = bounds.intersect(on.about(full));
         }
         let part = RULE_PART as i32;
         // only where the stamps reach, in parts along them, where the rectangle about them is mostly
         // left alone (a long slanting line's), each part laid at most [`RULE_PART`] a side at a time
-        let strips =
-            (carry.is_none() && self.parted_on).then(|| stamp_parts(instances.iter().map(quad_reach), full)).flatten();
+        let strips = (carry.is_none() && only.is_none() && self.parted_on)
+            .then(|| stamp_parts(instances.iter().map(quad_reach), full))
+            .flatten();
         let mut wholes = Vec::new();
         for strip in strips.unwrap_or_else(|| vec![bounds]) {
+            // (on the canvas's tiles: a pass goes over whole ones, see `on_rule_tiles`)
+            let strip = on_rule_tiles(strip, full);
             let mut y0 = strip.y0;
             while y0 < strip.y1 {
                 let mut x0 = strip.x0;
@@ -14674,16 +15649,39 @@ impl Canvas {
                 y0 += part;
             }
         }
+        let begins: Vec<usize> = lots.iter().skip(1).map(|lot| lot.from).collect();
+        let about = reach.is_some() && self.lists_about;
+        let how = Listing { rule, reach, only, about, lots: &begins, all: !self.passes_tiles };
+        // which lot a tile's first and last are (none of the carried part's: past)
+        let lot = |k: u32| lots.get(k as usize).and_then(|lot| lot.lot);
         for whole in wholes {
-            for (rect, mut words) in rule_lists(instances, first, whole, rule, most) {
+            for Listed { rect, mut words, stamps, lots } in rule_lists(instances, first, whole, how, most) {
                 let (width, height) = (self.width, self.height);
+                // (each stamp listed over a tile goes through its 256 pixels)
+                self.rule_listed = self.rule_listed.saturating_add(stamps * u64::from(RULE_TILE * RULE_TILE));
+                let stamped = |[first, last]: [u32; 2]| first <= last;
                 if let Some(carried) = carry.and_then(|at| self.carried.get_mut(at)) {
-                    words.extend(carried.fresh(rect, width, height));
+                    // (one none of its stamps is on keeps what it has of the lot laid now)
+                    let now = Some(carried.lot);
+                    let firsts = lots.iter().map(|&of| if stamped(of) { lot(of[0]) } else { now });
+                    let fresh = carried.fresh(rect, width, height, firsts);
+                    let new = |t: usize| {
+                        let across = rect.width().div_ceil(RULE_TILE).max(1);
+                        let (x, y) = (rect.x0.max(0) as u32 / RULE_TILE, rect.y0.max(0) as u32 / RULE_TILE);
+                        only.is_some_and(|only| only.new.holds(x + t as u32 % across, y + t as u32 / across))
+                    };
+                    let tiles = words.iter_mut().skip(5).step_by(2);
+                    for (t, ((word, fresh), of)) in tiles.zip(fresh).zip(&lots).enumerate() {
+                        if fresh || (stamped(*of) && new(t)) {
+                            *word |= RULE_FRESH;
+                        }
+                    }
                 }
                 let Some(bind) = self.rule_list(gpu, &words, &binds, layout) else { continue };
                 if let Some(carried) = carry.and_then(|at| self.carried.get_mut(at)) {
-                    carried.hold(rect);
+                    carried.hold(rect, lots.iter().map(|&of| stamped(of).then(|| lot(of[1]))));
                 }
+                self.pass_is(encoder, self.rule_kind);
                 let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                     label: Some("stamp rule"),
                     timestamp_writes: None,
@@ -14695,6 +15693,14 @@ impl Canvas {
                 drop(pass);
                 self.dispatched.fetch_add(1, Ordering::Relaxed);
                 let size = extent(rect.width(), rect.height());
+                // (its half floats, and a carried part's full floats, copied where it lies)
+                let pixels = u64::from(rect.width()) * u64::from(rect.height());
+                self.rule_passed = self.rule_passed.saturating_add(pixels);
+                if out == RulePartOut::InPlace {
+                    continue;
+                }
+                self.rule_copied = self.rule_copied.saturating_add(pixels * if carried.is_some() { 24 } else { 8 });
+                self.pass_is(encoder, crate::pass_times::Pass::RuleCopy);
                 let RulePartOut::Buffer(out) = &out else {
                     // the part's textures copied on the GPU, its half floats and a carried
                     // part's full floats
@@ -14748,6 +15754,21 @@ impl Canvas {
         }
     }
 
+    /// [`Canvas::carried_made`], for a part about to be laid carried: where they couldn't be, it is laid
+    /// as any other, and dual brushes' strokes laid by their rule are laid whole again as they end
+    /// from then on.
+    fn carry_made(&mut self, gpu: &Gpu, part: usize) -> bool {
+        let made = self.carried_made(gpu, part);
+        self.carry_refused |= !made;
+        if let Some(carried) = self.carried.get_mut(part) {
+            carried.used |= made;
+            if !made {
+                carried.forget();
+            }
+        }
+        made
+    }
+
     /// Whether a carried part's full floats (`part`: 0 the stroke's, 1 its second's) and where its
     /// rule passes write are made, making them if not (see [`Carried`]); what couldn't be made is
     /// said once.
@@ -14756,22 +15777,27 @@ impl Canvas {
         // its half floats and then its full floats, a part of the canvas at a time
         let size = u64::from(RULE_PART * RULE_PART) * 24;
         let images = self.rule_images();
-        if images {
+        let in_place = self.rule_in_place();
+        // (laid in place, read and written where they are kept: see `crate::RuleOut::InPlace`)
+        if images && !in_place {
             self.rule_out_made(gpu);
             if self.carry_image.is_none() {
                 self.carry_image = self.rule_image_made(gpu, "stamp rule carried", RULE_CARRIED_IMAGE_FORMAT);
             }
-        } else if device.limits().max_storage_buffer_binding_size < size {
-            return false;
-        } else if self.carry_out.is_none() {
-            self.carry_out = self.made_or_told(device, |device| {
-                device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("stamp rule carried"),
-                    size,
-                    usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
-                    mapped_at_creation: false,
-                })
-            });
+        } else if !in_place {
+            if device.limits().max_storage_buffer_binding_size < size {
+                return false;
+            }
+            if self.carry_out.is_none() {
+                self.carry_out = self.made_or_told(device, |device| {
+                    device.create_buffer(&wgpu::BufferDescriptor {
+                        label: Some("stamp rule carried"),
+                        size,
+                        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+                        mapped_at_creation: false,
+                    })
+                });
+            }
         }
         let (width, height) = (self.width, self.height);
         // (one of another size, were the canvas's to change, made again)
@@ -14789,7 +15815,9 @@ impl Canvas {
                     sample_count: 1,
                     dimension: wgpu::TextureDimension::D2,
                     format: wgpu::TextureFormat::Rgba32Uint,
-                    usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING
+                        | wgpu::TextureUsages::COPY_DST
+                        | if in_place { wgpu::TextureUsages::STORAGE_BINDING } else { wgpu::TextureUsages::empty() },
                     view_formats: &[],
                 });
                 let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
@@ -14803,7 +15831,7 @@ impl Canvas {
         }
         let out = match images {
             true => self.rule_image.is_some() && self.carry_image.is_some(),
-            false => self.carry_out.is_some(),
+            false => in_place || self.carry_out.is_some(),
         };
         out && self.carried.get(part).is_some_and(|c| c.texture.is_some())
     }
@@ -14813,9 +15841,17 @@ impl Canvas {
         self.pipelines.compute.as_ref().is_some_and(|c| c.rule_out == crate::RuleOut::Images)
     }
 
+    /// Whether the rule passes lay a part in place here (see [`crate::RuleOut::InPlace`]).
+    fn rule_in_place(&self) -> bool {
+        self.pipelines.compute.as_ref().is_some_and(|c| c.rule_out == crate::RuleOut::InPlace)
+    }
+
     /// Makes where the rule passes write a part, if it isn't made (see [`Canvas::lay_by_rule`]): a
     /// buffer, or where they write storage textures, the texture of its half floats.
     fn rule_out_made(&mut self, gpu: &Gpu) {
+        if self.rule_in_place() {
+            return;
+        }
         if self.rule_images() {
             if self.rule_image.is_none() {
                 self.rule_image = self.rule_image_made(gpu, "stamp rule", RULE_IMAGE_FORMAT);
@@ -14954,12 +15990,19 @@ impl Canvas {
                 }),
             },
             wgpu::BindGroupEntry { binding: 2, resource: list.buffer.as_entire_binding() },
-            wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&binds.target) },
             wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::TextureView(&binds.before) },
         ];
-        // (a part carried: its full floats)
+        // the stroke as it stands, and a part carried: its full floats (laid in place, both read
+        // and written there)
+        let in_place = binds.out == RulePartOut::InPlace;
+        let (stroke_at, carried_at) = if in_place { (9, 10) } else { (3, 5) };
+        entries.push(wgpu::BindGroupEntry {
+            binding: stroke_at,
+            resource: wgpu::BindingResource::TextureView(&binds.target),
+        });
         if let Some(view) = &binds.carried {
-            entries.push(wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(view) });
+            entries
+                .push(wgpu::BindGroupEntry { binding: carried_at, resource: wgpu::BindingResource::TextureView(view) });
         }
         // where the part goes (see `RulePartOut`)
         match &binds.out {
@@ -14973,6 +16016,7 @@ impl Canvas {
                         .push(wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::TextureView(full) });
                 }
             }
+            RulePartOut::InPlace => {}
         }
         let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("stamp rule"),
@@ -15039,6 +16083,7 @@ impl Canvas {
         let at = std::time::Instant::now();
         crate::slow_model::piece(&gpu.device, self.piece_now);
         let sent = self.send_now(gpu, encoder, uniforms);
+        self.second_stamps_next = 0;
         self.note_piece();
         *smudge = UniformData::default();
         *wet = UniformData::default();
@@ -15275,7 +16320,7 @@ impl Canvas {
             Op::Commit(stroke) => live.contains(&stroke.layer),
             Op::Cancel
             | Op::RecordChosen(_)
-            | Op::ClearSecond(_)
+            | Op::ClearSecond(..)
             | Op::DropSecond
             | Op::Region { .. }
             | Op::RegionParts { .. }
@@ -15298,6 +16343,8 @@ impl Canvas {
             | Op::Name(_)
             | Op::OutsideChange(_)
             | Op::Collapse
+            | Op::ReachSecond { .. }
+            | Op::SecondAfresh
             | Op::Within(_) => true,
             Op::Undo => only_live(self.undo.last()),
             Op::Redo => only_live(self.redo.last()),
@@ -15590,7 +16637,7 @@ impl Canvas {
         let mask = doc.mask_of(layer.id).filter(|m| doc.layer(*m).is_some_and(|l| l.visible));
         let mask_view = mask.and_then(|m| self.layers.get(&m)).map(|m| &m.view);
         // the stroke being drawn shows on its layer, or through the mask it is painting
-        let stroke = self.active.filter(|s| (s.layer == layer.id || Some(s.layer) == mask) && !s.pencil);
+        let stroke = self.stroke_shown().filter(|s| (s.layer == layer.id || Some(s.layer) == mask) && !s.pencil);
         // else a fill shown over what is selected, on the layer or its mask
         let fill = self
             .fill_preview
@@ -17426,15 +18473,58 @@ impl Canvas {
             device,
             &self.pipelines.quad_layout,
             [a, b, c, d, mask, self.second_view(gpu), clip_mask],
-            self.grain_view(),
+            self.stroke_shown().map_or_else(|| self.grain_view(), |s| self.grain_view_of(&s.style)),
             &self.grain_sampler,
             &self.paper_view,
         )
     }
 
-    /// The open stroke's second's texture while it has one (else any, unread).
+    /// The stroke the picture shows over its layer, its paint in the stroke's textures: one that has
+    /// ended but waits to be put into its layer, its last stamps left to the renders after (see
+    /// [`Canvas::catching_up`]), before one begun since, which lays nothing until that is done; else
+    /// the open one. Shown only while open, a heavy brush's stroke vanished as the pen lifted and
+    /// came back whole once it was all laid (0.65 s later on a tablet, #554). None where the one
+    /// waiting is undone already, in the queue after it: its paint goes at once.
+    fn stroke_shown(&self) -> Option<ActiveStroke> {
+        let Some((at, ended)) =
+            self.ops.iter().enumerate().find_map(|(i, op)| if let Op::Commit(s) = op { Some((i, **s)) } else { None })
+        else {
+            return self.active;
+        };
+        // how many of the steps from it on stand, as the queue leaves them
+        let (mut stand, mut gone) = (1i64, false);
+        for op in self.ops.iter().skip(at + 1) {
+            match op {
+                Op::Undo => stand -= 1,
+                Op::Redo => stand += 1,
+                op if makes_step(op) => {
+                    gone |= stand <= 0;
+                    stand += 1;
+                }
+                _ => {}
+            }
+        }
+        (stand > 0 && !gone).then_some(ended)
+    }
+
+    /// An undo or a redo queued: where the strokes still waiting to be put into their layers reach
+    /// is made again, for [`Canvas::stroke_shown`].
+    fn step_queued(&mut self, op: Op) {
+        for waiting in &self.ops {
+            if let Op::Commit(stroke) = waiting {
+                self.dirty = self.dirty.union(stroke.bounds);
+            }
+        }
+        self.ops.push(op);
+    }
+
+    /// The second's texture of the stroke shown while it has one (else any, unread).
     fn second_view(&self, gpu: &Gpu) -> &wgpu::TextureView {
-        if self.active.is_some_and(|a| a.second.is_some()) { self.second_stroke.get(gpu).1 } else { &self.stroke_view }
+        if self.stroke_shown().is_some_and(|s| s.second.is_some()) {
+            self.second_stroke.get(gpu).1
+        } else {
+            &self.stroke_view
+        }
     }
 
     /// Layer textures held (the document's and those the history still needs).
@@ -17467,6 +18557,7 @@ impl Canvas {
         all.extend(self.selection.as_ref().map(|s| s.view.texture()));
         all.extend(self.held.as_ref().and_then(Snapshot::texture));
         all.extend(self.smudge.iter().flat_map(Smudge::textures));
+        all.extend(self.kept_stroke.iter().flat_map(|kept| kept.textures()));
         for caches in self.caches.iter().chain(self.remake.as_ref().map(|r| &r.caches)) {
             all.extend(caches.below.textures().chain(caches.above.textures()));
         }
@@ -17482,6 +18573,13 @@ impl Canvas {
             }
         }
         out
+    }
+
+    /// How many display pipelines the canvases on this device have made (see [`display_pipeline`]):
+    /// for tests.
+    #[doc(hidden)]
+    pub fn display_pipelines_made(&self) -> u64 {
+        self.pipelines.displays_made.load(Ordering::Relaxed)
     }
 
     /// What the canvas's textures take, bytes (see [`Canvas::textures`]).
@@ -17519,6 +18617,12 @@ impl Pipelines {
             self.fragments =
                 Some(fragments::FragmentPipelines::new(device, kept, &self.brush_layout, self.stroke_format));
         }
+    }
+
+    /// Whether the rule's passes lay a part in place, or work a shape's stamps out once for a
+    /// tile's pixels (see `rule_ways_check.rs`).
+    pub(crate) fn lays_rule_faster(&self) -> bool {
+        self.compute.as_ref().is_some_and(|c| c.rule_out == crate::RuleOut::InPlace || c.stamp_rule_batched.is_some())
     }
 
     /// Whether the compute passes were made (see [`Gpu::computes`]): not where one failed.
@@ -18037,6 +19141,17 @@ impl Pipelines {
                 },
                 count: None,
             };
+            // the stroke, and a carried part's full floats, read and written in place
+            let in_place = |binding, format| wgpu::BindGroupLayoutEntry {
+                binding,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::StorageTexture {
+                    access: wgpu::StorageTextureAccess::ReadWrite,
+                    format,
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                },
+                count: None,
+            };
             let rule_layouts = |out| {
                 let (plain, carry) = match out {
                     crate::RuleOut::Buffer => (vec![storage(4)], vec![storage(4), carried]),
@@ -18044,11 +19159,21 @@ impl Pipelines {
                         vec![image(6, RULE_IMAGE_FORMAT)],
                         vec![carried, image(6, RULE_IMAGE_FORMAT), image(7, RULE_CARRIED_IMAGE_FORMAT)],
                     ),
+                    crate::RuleOut::InPlace => (
+                        vec![in_place(9, STROKE_FORMAT)],
+                        vec![in_place(9, STROKE_FORMAT), in_place(10, RULE_CARRIED_IMAGE_FORMAT)],
+                    ),
                 };
+                // (laid in place, the stroke isn't read as a texture besides)
+                let base: Vec<wgpu::BindGroupLayoutEntry> = rule_entries
+                    .iter()
+                    .filter(|e| out != crate::RuleOut::InPlace || e.binding != 3)
+                    .cloned()
+                    .collect();
                 [("stamp rule", plain), ("stamp rule carried", carry)].map(|(label, more)| {
                     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                         label: Some(label),
-                        entries: &[rule_entries.as_slice(), &more].concat(),
+                        entries: &[base.as_slice(), &more].concat(),
                     })
                 })
             };
@@ -18058,12 +19183,15 @@ impl Pipelines {
                 include_str!("shaders/stamp_rule.wgsl"),
                 include_str!("shaders/stamp_rule_compute.wgsl")
             );
-            let rule_module = match abilities.miscompiled_carry {
-                true => module("stamp rule", &carry_check::miscompiled(rule_source)),
-                false => module("stamp rule", rule_source),
+            let rule_module = if abilities.miscompiled_carry {
+                module("stamp rule", &carry_check::miscompiled(rule_source))
+            } else if abilities.blank_in_place {
+                module("stamp rule", &carry_check::blank_in_place(rule_source))
+            } else {
+                module("stamp rule", rule_source)
             };
             // a pass for each rule, which it takes as a constant (see `rule_laid` in stamp_rule.wgsl)
-            let rule_passes = |label, groups: &wgpu::PipelineLayout, entry| {
+            let rule_passes = |label, groups: &wgpu::PipelineLayout, entry, batched: bool| {
                 [1u32, 2].map(|rule| {
                     crate::compute_pipeline(
                         device,
@@ -18073,8 +19201,14 @@ impl Pipelines {
                             module: &rule_module,
                             entry_point: Some(entry),
                             compilation_options: wgpu::PipelineCompilationOptions {
-                                constants: &[("RULE", f64::from(rule))],
-                                ..Default::default()
+                                constants: &[
+                                    ("RULE", f64::from(rule)),
+                                    ("RULE_BATCHED", if batched { 1.0 } else { 0.0 }),
+                                ],
+                                // (a batch's stamps are written before they are read, and kept
+                                // nowhere else: cleared for each of a frame's tens of thousands of
+                                // tiles, they cost the pass more than they took)
+                                zero_initialize_workgroup_memory: false,
                             },
                             cache: kept,
                         },
@@ -18086,12 +19220,35 @@ impl Pipelines {
                 let (plain_entry, carry_entry) = match out {
                     crate::RuleOut::Buffer => ("cs_stamp_rule", "cs_stamp_rule_carried"),
                     crate::RuleOut::Images => ("cs_stamp_rule_image", "cs_stamp_rule_carried_image"),
+                    crate::RuleOut::InPlace => ("cs_stamp_rule_in_place", "cs_stamp_rule_carried_in_place"),
                 };
                 let plain_groups = layout("stamp rule", &[Some(&rule_layout), Some(&brush_layout)]);
-                let stamp_rule = rule_passes("stamp rule", &plain_groups, plain_entry);
+                let stamp_rule = rule_passes("stamp rule", &plain_groups, plain_entry, false);
                 let carry_groups = layout("stamp rule carried", &[Some(&rule_carry_layout), Some(&brush_layout)]);
-                let stamp_rule_carried = rule_passes("stamp rule carried", &carry_groups, carry_entry);
-                (out, rule_layout, stamp_rule, rule_carry_layout, stamp_rule_carried)
+                let stamp_rule_carried = rule_passes("stamp rule carried", &carry_groups, carry_entry, false);
+                // (and for strokes of shapes, batched; where the GPU can't make those, its strokes of
+                // shapes go through the others, as they did)
+                let batched = abilities.rule_batched.then(|| {
+                    let refused = |entry| if abilities.refused_batches { "refused" } else { entry };
+                    let invalid = device.push_error_scope(wgpu::ErrorFilter::Validation);
+                    let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
+                    let made = (
+                        rule_passes("stamp rule batched", &plain_groups, refused(plain_entry), true),
+                        rule_passes("stamp rule carried batched", &carry_groups, refused(carry_entry), true),
+                    );
+                    match pollster::block_on(internal.pop()).or(pollster::block_on(invalid.pop())) {
+                        None => Some(made),
+                        Some(e) => {
+                            log::warn!(
+                                "the rule passes working a shape's stamps out once for a tile couldn't be made on \
+                                 this GPU ({e}): each pixel works them out"
+                            );
+                            None
+                        }
+                    }
+                });
+                let batched = batched.flatten();
+                (out, rule_layout, stamp_rule, rule_carry_layout, stamp_rule_carried, batched)
             };
             // storage textures where they are wanted (OpenGL), unless their passes can't be made
             // there: then the buffer, as elsewhere
@@ -18110,14 +19267,32 @@ impl Pipelines {
                         }
                     }
                 }
+                crate::RuleOut::InPlace => {
+                    let invalid = device.push_error_scope(wgpu::ErrorFilter::Validation);
+                    let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
+                    let made = rule_set(crate::RuleOut::InPlace);
+                    match pollster::block_on(internal.pop()).or(pollster::block_on(invalid.pop())) {
+                        None => made,
+                        Some(e) => {
+                            log::warn!(
+                                "the rule passes laying strokes in place couldn't be made on this GPU ({e}): they \
+                                 write a buffer, copied into strokes"
+                            );
+                            rule_set(crate::RuleOut::Buffer)
+                        }
+                    }
+                }
                 crate::RuleOut::Buffer => rule_set(crate::RuleOut::Buffer),
             };
-            let (rule_out, rule_layout, stamp_rule, rule_carry_layout, stamp_rule_carried) = rules;
+            let (rule_out, rule_layout, stamp_rule, rule_carry_layout, stamp_rule_carried, batched) = rules;
+            let (stamp_rule_batched, stamp_rule_carried_batched) = batched.unzip();
             ComputePipelines {
                 stamp_rule,
                 rule_layout,
                 stamp_rule_carried,
                 rule_carry_layout,
+                stamp_rule_batched,
+                stamp_rule_carried_batched,
                 rule_out,
                 smudge_layout,
                 smudge_carry,
@@ -18273,6 +19448,8 @@ impl Pipelines {
             row_ends,
             row_ends_masked,
             provisional: Some(provisional::ProvisionalPipelines::new(device, kept)),
+            display_made: Mutex::new(HashMap::new()),
+            displays_made: AtomicU64::new(0),
             flip_across,
             flip_down,
             invert,
@@ -18548,6 +19725,13 @@ fn display_pipeline<'a>(
     average: Average,
 ) -> &'a wgpu::RenderPipeline {
     made.entry((format, table, average)).or_insert_with(|| {
+        // (made already on this device, by a canvas before this one: taken as it is)
+        let kept_made = pipelines.display_made.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(pipeline) = kept_made.get(&(format, table, average)) {
+            return pipeline.clone();
+        }
+        drop(kept_made);
+        pipelines.displays_made.fetch_add(1, Ordering::Relaxed);
         let (kept, module) = (pipelines.cache.as_ref(), &pipelines.display_module);
         // (from copies of the composite: their own group, two textures)
         let (layout, fs) = match (matches!(average, Average::Copies { .. }), table) {
@@ -18556,11 +19740,11 @@ fn display_pipeline<'a>(
             (true, false) => (&pipelines.copies_pipeline_layout, "fs_copies"),
             (true, true) => (&pipelines.copies_lut_layout, "fs_copies_table"),
         };
-        // (once an artwork, format and average: which build a report's log comes from shows by it)
+        // (once a run, format and average: which build a report's log comes from shows by it)
         let through = if table { "through a colour table" } else { "no colour table bound" };
         log::info!("the canvas's display made for {format:?}, {through}, its edge from the view, {average:?}");
         // over the surround, which shows through see-through parts (a hidden background)
-        crate::render_pipeline(
+        let pipeline = crate::render_pipeline(
             device,
             &wgpu::RenderPipelineDescriptor {
                 label: Some("display"),
@@ -18590,7 +19774,13 @@ fn display_pipeline<'a>(
                 multiview_mask: None,
                 cache: kept,
             },
-        )
+        );
+        pipelines
+            .display_made
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert((format, table, average), pipeline.clone());
+        pipeline
     })
 }
 
@@ -18766,6 +19956,7 @@ impl Canvas {
                     layer,
                     pencil,
                     carry,
+                    work,
                 } = op
                 else {
                     return op;
@@ -18810,6 +20001,7 @@ impl Canvas {
                     layer,
                     pencil,
                     carry,
+                    work,
                 }
             })
             .map(|op| match op {
@@ -18996,6 +20188,25 @@ fn as_of_whole(work: u64, piece: u64, whole: u64) -> u64 {
     u64::try_from(scaled).unwrap_or(u64::MAX)
 }
 
+/// The work of `op` laid in a stroke's textures (see [`stamp_work`]): its stamps', as much of it as is
+/// laid (see `second_waits.rs`), or a second's catching up. None for any other, and for paint laid in
+/// place.
+fn dry_work(op: &Op, full: IRect) -> Option<u64> {
+    match op {
+        Op::Stamps { instances, style, second, work, .. } if !style.in_place() || *second => {
+            Some(work.unwrap_or_else(|| stamps_work(instances, full, false)))
+        }
+        Op::ReachSecond { work, .. } => Some(*work),
+        _ => None,
+    }
+}
+
+/// `ops`, taken by a render that leaves them to the renders after, as they are queued: without what
+/// that render made of them for its stroke's second (see [`Canvas::plan_second`]).
+fn put_back(ops: impl Iterator<Item = Op>) -> Vec<Op> {
+    ops.filter(|op| !matches!(op, Op::ReachSecond { .. } | Op::SecondAfresh)).collect()
+}
+
 /// The work of `stamps` on a canvas `full` (see [`stamp_work`]).
 fn stamps_work(stamps: &[StampInstance], full: IRect, in_place: bool) -> u64 {
     stamps.iter().fold(0, |work, s| work.saturating_add(stamp_work(s, full, in_place)))
@@ -19009,7 +20220,8 @@ fn stamps_work(stamps: &[StampInstance], full: IRect, in_place: bool) -> u64 {
 fn in_pieces(ops: Vec<Op>, full: IRect, (in_place_most, most, cut_most): (u64, u64, u64), most_stamps: u64) -> Vec<Op> {
     let mut pieces = Vec::with_capacity(ops.len());
     for op in ops {
-        let Op::Stamps { second, instances, wet, picks, times, style, clear, again, layer, pencil, carry, tip } = op
+        let Op::Stamps { second, instances, wet, picks, times, style, clear, again, layer, pencil, carry, tip, .. } =
+            op
         else {
             pieces.push(op);
             continue;
@@ -19048,6 +20260,7 @@ fn in_pieces(ops: Vec<Op>, full: IRect, (in_place_most, most, cut_most): (u64, u
                 pencil,
                 carry,
                 tip,
+                work: None,
             });
             continue;
         }
@@ -19069,6 +20282,7 @@ fn in_pieces(ops: Vec<Op>, full: IRect, (in_place_most, most, cut_most): (u64, u
                 pencil,
                 carry,
                 tip,
+                work: None,
             });
         }
     }
@@ -19115,6 +20329,10 @@ fn texture(gpu: &Gpu, label: &str, width: u32, height: u32, format: wgpu::Textur
     let uncompressed = crate::textures_uncompressed() && format == wgpu::TextureFormat::Rgba8Unorm;
     let wet_destination =
         label == "layer" && gpu.device.features().contains(wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES);
+    // (what stamps are laid into by their rule, where the rule passes lay them in place)
+    let rule_in_place = format == STROKE_FORMAT
+        && matches!(label, "stroke" | "shared stroke" | "second stroke" | "pencil mask")
+        && gpu.rule_out() == crate::RuleOut::InPlace;
     #[cfg(test)]
     let width = if tests::fails(label) { gpu.device.limits().max_texture_dimension_2d + 1 } else { width };
     gpu.texture(&wgpu::TextureDescriptor {
@@ -19128,7 +20346,7 @@ fn texture(gpu: &Gpu, label: &str, width: u32, height: u32, format: wgpu::Textur
             | wgpu::TextureUsages::RENDER_ATTACHMENT
             | wgpu::TextureUsages::COPY_SRC
             | wgpu::TextureUsages::COPY_DST
-            | if uncompressed || wet_destination {
+            | if uncompressed || wet_destination || rule_in_place {
                 wgpu::TextureUsages::STORAGE_BINDING
             } else {
                 wgpu::TextureUsages::empty()
@@ -20062,6 +21280,18 @@ impl SourceSlots {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many times canvases have made the brushes' images on this thread.
+    static BRUSH_IMAGES_MADE: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// See [`BRUSH_IMAGES_MADE`].
+#[cfg(test)]
+fn brush_images_made_here() -> u32 {
+    BRUSH_IMAGES_MADE.with(std::cell::Cell::get)
+}
+
 /// One white texel standing in for an array of brush images, until a canvas wants them.
 fn stand_in_images(gpu: &Gpu, label: &str) -> wgpu::Texture {
     let layers = gpu.array_layers_least();
@@ -20730,6 +21960,28 @@ mod tests {
             }
         }
         assert!(found.is_empty(), "functions that return part way: {found:#?}");
+    }
+
+    /// The shaders that lay a stroke's stamps by their rule pass naga's validation, as the device
+    /// takes them: refused there, every stroke laid by its rule went through the fragment passes
+    /// instead, the tests none the wiser (a batched pass's first draft, a word WGSL keeps for
+    /// itself as a name).
+    #[test]
+    fn the_rule_shaders_validate() {
+        use wgpu::naga::valid::{Capabilities, ValidationFlags, Validator};
+        let blend = include_str!("shaders/blend.wgsl");
+        let stamp = include_str!("shaders/stamp.wgsl");
+        let rule = include_str!("shaders/stamp_rule.wgsl");
+        for (name, source) in [
+            ("stamp rule", format!("{blend}{stamp}{rule}{}", include_str!("shaders/stamp_rule_compute.wgsl"))),
+            ("stamp rule frag", format!("{blend}{stamp}{rule}{}", include_str!("shaders/stamp_rule_frag.wgsl"))),
+        ] {
+            let module = wgpu::naga::front::wgsl::parse_str(&source)
+                .unwrap_or_else(|e| panic!("{name}: {}", e.emit_to_string(&source)));
+            if let Err(e) = Validator::new(ValidationFlags::all(), Capabilities::all()).validate(&module) {
+                panic!("{name}: {e:?}");
+            }
+        }
     }
 
     /// The shaders that draw the canvas onto the screen (and the glass's picture of it) take no
@@ -23222,6 +24474,384 @@ mod tests {
         assert!(wet_mixture(&style, 264.0, 1.0, 0.0, 1.0, 1.0).0.abs() < 1e-5);
     }
 
+    /// A stamp is listed only on the tiles it can paint, and on every one of those (#554): stamps
+    /// turned, squashed, under a pixel and hundreds across, as a shape, as the round tip with a
+    /// moving grain and as the round tip alone. Every pixel of the square about the stamp that is
+    /// inside the quad the shaders give it (see `rule_stamp` in stamp_rule.wgsl), and inside the
+    /// round tip's rim as far as its smoothed edge covers anything (three texels of the coarser
+    /// level it reads: see `round_cover` in blend.wgsl), is on a tile it is listed on; and it is
+    /// listed on far fewer tiles than that square holds.
+    #[test]
+    fn a_stamp_is_listed_on_every_tile_it_can_paint_and_on_few_others() {
+        let mut seed = 0x1234_5678u32;
+        let mut rand = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            (seed >> 8) as f32 / 16_777_216.0
+        };
+        let side = 512usize;
+        let part = IRect { x0: 0, y0: 0, x1: side as i32, y1: side as i32 };
+        let across = side / RULE_TILE as usize;
+        // the tiles `s` is listed on
+        let listed = |s: StampInstance, reach: Option<TipReach>| -> Vec<bool> {
+            match rule_tiles(&[s], 0, part, Listing { rule: 2, reach, ..Default::default() }) {
+                Some(t) => (0..across * across).map(|i| t.words[5 + 2 * i] > 0).collect(),
+                None => vec![false; across * across],
+            }
+        };
+        for (name, reach, most) in [
+            ("a shape", TipReach { picture: false, disc: false, shaped: true }, 0.85),
+            ("the round tip with a moving grain", TipReach { picture: true, disc: false, shaped: false }, 0.97),
+            ("the round tip", TipReach { picture: true, disc: true, shaped: false }, 0.7),
+        ] {
+            let (mut loose_tiles, mut tight_tiles) = (0usize, 0usize);
+            for i in 0..60 {
+                let s = StampInstance {
+                    center: [40.0 + 430.0 * rand(), 40.0 + 430.0 * rand()],
+                    radius: [0.3, 2.0, 9.0, 40.0, 130.0][i % 5] * (0.7 + 0.6 * rand()),
+                    angle: 7.0 * rand() - 3.5,
+                    roundness: if reach.disc || i % 3 == 0 { 1.0 } else { 0.2 + 0.8 * rand() },
+                    ..bytemuck::Zeroable::zeroed()
+                };
+                let (loose, tight) = (listed(s, None), listed(s, Some(reach)));
+                // (as the shaders size and turn its quad)
+                let r = s.radius.max(0.25);
+                let half = [r, (r * s.roundness).max(1e-3)];
+                let apron =
+                    |h: f32| if reach.picture { (h * (1.0 / ROUND_SHARE - 1.0) + QUAD_REACH).max(1.0) } else { 1.0 };
+                let (sin, cos) = s.angle.sin_cos();
+                let rim = r + 3.0 * (2.0 * (r / ROUND_SHARE + QUAD_REACH) / ROUND_SIDE).max(1.0);
+                for y in 0..side {
+                    for x in 0..side {
+                        let d = [x as f32 + 0.5 - s.center[0], y as f32 + 0.5 - s.center[1]];
+                        let local = [d[0] * cos + d[1] * sin, d[1] * cos - d[0] * sin];
+                        let in_quad =
+                            local[0].abs() <= half[0] + apron(half[0]) && local[1].abs() <= half[1] + apron(half[1]);
+                        let in_rim = !(reach.disc && s.roundness == 1.0) || d[0].hypot(d[1]) < rim;
+                        let tile = y / RULE_TILE as usize * across + x / RULE_TILE as usize;
+                        assert!(
+                            !(in_quad && in_rim && loose[tile]) || tight[tile],
+                            "{name}, stamp {i} ({s:?}): it can paint ({x}, {y}), on a tile it isn't listed on",
+                            s = (s.center, s.radius, s.angle, s.roundness)
+                        );
+                        assert!(!tight[tile] || loose[tile], "{name}, stamp {i}: listed past the square about it");
+                    }
+                }
+                loose_tiles += loose.iter().filter(|l| **l).count();
+                tight_tiles += tight.iter().filter(|l| **l).count();
+            }
+            let share = tight_tiles as f32 / loose_tiles as f32;
+            println!("{name}: listed on {tight_tiles} tiles, of {loose_tiles} of the squares about them ({share:.2})");
+            assert!(share < most, "{name}: listed on {tight_tiles} tiles of {loose_tiles}");
+        }
+    }
+
+    /// The stamps of a list of the rule's tiles on its `i`th tile, lot by lot (see [`rule_tiles`]).
+    fn lots_of(words: &[u32], i: usize) -> Vec<Vec<u32>> {
+        let (mut at, lots) = (words[4 + 2 * i] as usize, words[5 + 2 * i] & (RULE_FRESH - 1));
+        let lot = |_| {
+            let count = words[at] as usize;
+            at += 2 + count;
+            words[at - count..at].to_vec()
+        };
+        (0..lots).map(lot).collect()
+    }
+
+    /// The list of the rule's tiles for `part` made by asking of each stamp, for every tile of the
+    /// square about it, whether it can paint it (once to count, once to list): as the lists were
+    /// made before each row of a stamp's tiles was worked out at once.
+    fn rule_tiles_asked(instances: &[StampInstance], first: u32, part: IRect, reach: TipReach) -> Option<Vec<u32>> {
+        let (across, down) = (part.width().div_ceil(RULE_TILE), part.height().div_ceil(RULE_TILE));
+        let tile = |v: i32, from: i32| (v - from).max(0) as u32 / RULE_TILE;
+        let boxes: Vec<Option<[u32; 4]>> = instances
+            .iter()
+            .map(|s| {
+                let b = quad_reach(s).intersect(part);
+                let finite = s.radius.is_finite() && s.center.iter().all(|v| v.is_finite());
+                (finite && !b.is_empty()).then(|| {
+                    let [x0, y0] = [tile(b.x0, part.x0), tile(b.y0, part.y0)];
+                    [x0, y0, tile(b.x1 - 1, part.x0).min(across - 1), tile(b.y1 - 1, part.y0).min(down - 1)]
+                })
+            })
+            .collect();
+        let tight: Vec<TightReach> = instances.iter().map(|s| TightReach::of(s, reach)).collect();
+        let over = |k: usize, x: u32, y: u32| {
+            tight[k].over(part.x0 + (x * RULE_TILE) as i32, part.y0 + (y * RULE_TILE) as i32)
+        };
+        let mut counts = vec![0u32; (across * down) as usize];
+        for (k, b) in boxes.iter().enumerate() {
+            let Some([x0, y0, x1, y1]) = *b else { continue };
+            for y in y0..=y1 {
+                for x in x0..=x1 {
+                    counts[(y * across + x) as usize] += u32::from(over(k, x, y));
+                }
+            }
+        }
+        let listed: u32 = counts.iter().sum();
+        if listed == 0 {
+            return None;
+        }
+        let head = 4 + 2 * across * down;
+        let mut out = vec![part.x0 as u32, part.y0 as u32, across, 2];
+        let mut next = Vec::with_capacity(counts.len());
+        let mut at = head;
+        for &c in &counts {
+            out.extend_from_slice(&[at, u32::from(c > 0)]);
+            next.push(at + 2);
+            at += if c > 0 { 2 + c } else { 0 };
+        }
+        out.resize(at as usize, 0);
+        let firsts = next.clone();
+        let lot = |x: u32, y: u32| firsts[(y * across + x) as usize] as usize - 2;
+        for (k, (b, s)) in boxes.iter().zip(instances).enumerate() {
+            let Some([x0, y0, x1, y1]) = *b else { continue };
+            let listed = ((first + k as u32) & (RULE_OWN_STAMP - 1)) | if own_colour(s) { RULE_OWN_STAMP } else { 0 };
+            for y in y0..=y1 {
+                for x in x0..=x1 {
+                    if over(k, x, y) {
+                        let n = &mut next[(y * across + x) as usize];
+                        out[*n as usize] = listed;
+                        *n += 1;
+                        out[lot(x, y)] += 1;
+                        let top = &mut out[lot(x, y) + 1];
+                        *top = higher_top(*top, stamp_top(s));
+                    }
+                }
+            }
+        }
+        Some(out)
+    }
+
+    /// Stamps of every kind over a part of the canvas, `n` of them: turned every way, round and
+    /// squashed, from under a pixel to twice the part across, on it, across its edges and off it,
+    /// and some whose turn or roundness isn't a number at all.
+    fn stamps_of_every_kind(n: usize, part: IRect, disc: bool) -> Vec<StampInstance> {
+        let mut seed = 0x2545_f491u32;
+        let mut rand = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            (seed >> 8) as f32 / 16_777_216.0
+        };
+        let (w, h) = (part.width() as f32, part.height() as f32);
+        (0..n)
+            .map(|i| StampInstance {
+                center: [part.x0 as f32 + w * (1.6 * rand() - 0.3), part.y0 as f32 + h * (1.6 * rand() - 0.3)],
+                radius: [0.3, 2.0, 9.0, 40.0, 130.0, 500.0, w][i % 7] * (0.7 + 0.6 * rand()),
+                angle: match i % 23 {
+                    21 => f32::NAN,
+                    22 => f32::INFINITY,
+                    k if k < 6 => [0.0, std::f32::consts::FRAC_PI_2, std::f32::consts::PI][k % 3],
+                    _ => 7.0 * rand() - 3.5,
+                },
+                roundness: match (disc, i % 5) {
+                    (true, _) | (_, 0) => 1.0,
+                    (_, 4) if i % 35 == 34 => f32::INFINITY,
+                    _ => 0.05 + 0.95 * rand(),
+                },
+                ..bytemuck::Zeroable::zeroed()
+            })
+            .collect()
+    }
+
+    /// Each row of a stamp's tiles is worked out at once (#554), and the tiles are those asked for
+    /// one by one, exactly: for stamps of every kind (see [`stamps_of_every_kind`]) of each tip,
+    /// over parts that begin anywhere, the list comes out word for word as the one made by asking
+    /// about every tile of the square about each stamp. And the list for no more of the part than
+    /// its stamps' tiles lie in holds, tile for tile, what the whole part's holds there, the tiles
+    /// left out holding nothing.
+    #[test]
+    fn a_stamp_s_tiles_worked_out_row_by_row_are_those_asked_for_one_by_one() {
+        let parts = [
+            IRect { x0: 0, y0: 0, x1: 512, y1: 512 },
+            IRect { x0: 304, y0: 1040, x1: 304 + 1024, y1: 1040 + 700 },
+            IRect { x0: 7, y0: 13, x1: 7 + 90, y1: 13 + 333 },
+        ];
+        let tips = [
+            TipReach { picture: false, disc: false, shaped: true },
+            TipReach { picture: true, disc: false, shaped: false },
+            TipReach { picture: true, disc: true, shaped: false },
+        ];
+        let (mut lists, mut listed) = (0usize, 0usize);
+        for part in parts {
+            for reach in tips {
+                let stamps = stamps_of_every_kind(140, part, reach.disc);
+                // one at a time, and several together
+                let lots = stamps.chunks(1).chain(stamps.chunks(17));
+                for (k, lot) in lots.enumerate() {
+                    let asked = rule_tiles_asked(lot, 5, part, reach);
+                    let how = Listing { rule: 2, reach: Some(reach), ..Default::default() };
+                    let now = rule_tiles(lot, 5, part, how).map(|list| list.words);
+                    let about = rule_tiles(lot, 5, part, Listing { about: true, ..how });
+                    assert!(
+                        asked == now,
+                        "lot {k} of {reach:?} over {part:?}: its tiles worked out row by row aren't those asked for"
+                    );
+                    let Some(whole) = now else {
+                        assert!(about.is_none());
+                        continue;
+                    };
+                    lists += 1;
+                    let Listed { rect, words: about, stamps, .. } = about.unwrap();
+                    let tile = RULE_TILE as i32;
+                    assert!(
+                        rect.intersect(part) == rect
+                            && (rect.x0 - part.x0) % tile == 0
+                            && (rect.y0 - part.y0) % tile == 0
+                            && (rect.x1 == part.x1 || (rect.x1 - part.x0) % tile == 0)
+                            && (rect.y1 == part.y1 || (rect.y1 - part.y0) % tile == 0),
+                        "{rect:?} isn't of {part:?}'s tiles"
+                    );
+                    assert_eq!(about[..4], [rect.x0 as u32, rect.y0 as u32, rect.width().div_ceil(RULE_TILE), 2]);
+                    let (across, down) = (part.width().div_ceil(RULE_TILE), part.height().div_ceil(RULE_TILE));
+                    let of = |t: &[u32], i: usize| lots_of(t, i).concat();
+                    let mut there_are = 0;
+                    let (left, top) = ((rect.x0 - part.x0) / tile, (rect.y0 - part.y0) / tile);
+                    let wide = rect.width().div_ceil(RULE_TILE) as i32;
+                    let tall = rect.height().div_ceil(RULE_TILE) as i32;
+                    for y in 0..down as i32 {
+                        for x in 0..across as i32 {
+                            let there = of(&whole, (y * across as i32 + x) as usize);
+                            let inside = (left..left + wide).contains(&x) && (top..top + tall).contains(&y);
+                            match inside {
+                                true => assert_eq!(of(&about, ((y - top) * wide + x - left) as usize), there),
+                                false => assert!(there.is_empty(), "tile ({x}, {y}) of {part:?} left out of {rect:?}"),
+                            }
+                            listed += there.len();
+                            there_are += there.len() as u64;
+                        }
+                    }
+                    assert_eq!(stamps, there_are);
+                    // (and as tight as they lie: a stamp on each of its edges' rows and columns)
+                    let stamped = |x: i32, y: i32| !of(&whole, (y * across as i32 + x) as usize).is_empty();
+                    assert!((0..wide).any(|x| stamped(left + x, top)), "{rect:?}: nothing on its top row");
+                    assert!((0..wide).any(|x| stamped(left + x, top + tall - 1)), "{rect:?}: nothing on its last row");
+                    assert!((0..tall).any(|y| stamped(left, top + y)), "{rect:?}: nothing on its first column");
+                    assert!(
+                        (0..tall).any(|y| stamped(left + wide - 1, top + y)),
+                        "{rect:?}: nothing on its last column"
+                    );
+                }
+            }
+        }
+        println!("{lists} lists alike, {listed} stamps on tiles");
+        assert!(lists > 500 && listed > 100_000, "{lists} lists, {listed} stamps on tiles");
+    }
+
+    /// Listing a big brush's stamps only on the tiles they can paint costs the processor no more
+    /// than listing them on every tile of the squares about them did (#554). A frame's lot of a
+    /// watercolour dual brush set 587 px across on a canvas 2000 × 3000: 64 of its own stamps (a
+    /// shape with a moving grain, turned), and 32 of its second's, a soft round tip 1462 px across;
+    /// the canvas's parts under them listed as a render lists them, each stamp a piece of its own
+    /// (as a GPU seen to be slow has them) and all in one. Asked about every tile of the square
+    /// about it twice, a stamp of the second took 34,000 askings; worked out a row at a time it
+    /// takes a few a row. Printed: the time each way.
+    #[test]
+    fn listing_a_big_brush_s_stamps_on_their_tiles_costs_no_more_than_on_their_squares() {
+        let full = IRect::from_size(2000, 3000);
+        let mut seed = 0x9e37_79b9u32;
+        let mut rand = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            (seed >> 8) as f32 / 16_777_216.0
+        };
+        let mut stamp = |radius: f32, thrown: f32, k: usize, turned: bool| StampInstance {
+            center: [
+                700.0 + 4.7 * (k / 8) as f32 + thrown * (2.0 * rand() - 1.0),
+                1400.0 + thrown * (2.0 * rand() - 1.0),
+            ],
+            radius,
+            angle: if turned { 6.0 * rand() } else { 0.0 },
+            roundness: 1.0,
+            ..bytemuck::Zeroable::zeroed()
+        };
+        let own: Vec<StampInstance> = (0..64).map(|k| stamp(293.5, 52.0, k, true)).collect();
+        let second: Vec<StampInstance> = (0..32).map(|k| stamp(731.0, 211.0, k, false)).collect();
+        let lots = [
+            (&own, TipReach { picture: false, disc: false, shaped: true }),
+            (&second, TipReach { picture: true, disc: true, shaped: false }),
+        ];
+        // the parts of the canvas under `stamps`, as a render lays them
+        let parts = |stamps: &[StampInstance]| {
+            let bounds = stamps.iter().fold(IRect::EMPTY, |b, s| b.union(quad_reach(s))).intersect(full);
+            let part = RULE_PART as i32;
+            let mut parts = Vec::new();
+            let mut y0 = bounds.y0;
+            while y0 < bounds.y1 {
+                let mut x0 = bounds.x0;
+                while x0 < bounds.x1 {
+                    parts.push(IRect { x0, y0, x1: (x0 + part).min(bounds.x1), y1: (y0 + part).min(bounds.y1) });
+                    x0 += part;
+                }
+                y0 += part;
+            }
+            parts
+        };
+        // (way 0: on the squares; 1: on their tiles, each asked for; 2: on their tiles, as now)
+        let listed = |way: usize, each: bool| {
+            let mut words = 0usize;
+            for (stamps, reach) in lots {
+                for lot in stamps.chunks(if each { 1 } else { stamps.len() }) {
+                    for part in parts(lot) {
+                        words += match way {
+                            0 => rule_lists(lot, 0, part, Listing { rule: 2, ..Default::default() }, usize::MAX)
+                                .iter()
+                                .map(|l| l.words.len())
+                                .sum(),
+                            1 => rule_tiles_asked(lot, 0, part, reach).map_or(0, |l| l.len()),
+                            _ => rule_lists(
+                                lot,
+                                0,
+                                part,
+                                Listing { rule: 2, reach: Some(reach), about: true, ..Default::default() },
+                                usize::MAX,
+                            )
+                            .iter()
+                            .map(|l| l.words.len())
+                            .sum(),
+                        };
+                    }
+                }
+            }
+            words
+        };
+        let mut ms = [[f64::MAX; 3]; 2];
+        let mut words = [[0usize; 3]; 2];
+        for _ in 0..5 {
+            for (e, each) in [true, false].into_iter().enumerate() {
+                for way in 0..3 {
+                    let started = std::time::Instant::now();
+                    words[e][way] = listed(way, each);
+                    ms[e][way] = ms[e][way].min(started.elapsed().as_secs_f64() * 1e3);
+                }
+            }
+        }
+        for (e, name) in ["a stamp a piece", "in one piece"].into_iter().enumerate() {
+            println!(
+                "a 587 px brush's frame of 64 stamps and 32 of its 1462 px second, {name}: listed on their squares \
+                 in {:.2} ms ({} words), on their tiles each asked for in {:.2} ms, on their tiles now in {:.2} ms \
+                 ({} words)",
+                ms[e][0], words[e][0], ms[e][1], ms[e][2], words[e][2]
+            );
+            assert!(words[e][2] < words[e][0], "{name}: {} words, {} on their squares", words[e][2], words[e][0]);
+            // (the quickest of five each: with a margin for another job on the machine)
+            assert!(
+                ms[e][2] < ms[e][0] * 1.25,
+                "{name}: on their tiles {:.2} ms, on their squares {:.2} ms",
+                ms[e][2],
+                ms[e][0]
+            );
+            assert!(
+                ms[e][2] < ms[e][1] * 0.8,
+                "{name}: on their tiles {:.2} ms, each tile asked for {:.2} ms",
+                ms[e][2],
+                ms[e][1]
+            );
+        }
+    }
+
     #[test]
     fn stamps_laid_by_their_rule_are_listed_in_order_for_each_tile_they_reach() {
         let stamp = |x: f32, y: f32, radius: f32| StampInstance {
@@ -23233,13 +24863,11 @@ mod tests {
         // one over the first tile, one over the first two across and down, one past the part
         let stamps = [stamp(5.0, 5.0, 2.0), stamp(16.0, 14.0, 3.0), stamp(500.0, 500.0, 2.0)];
         let part = IRect { x0: 0, y0: 0, x1: 40, y1: 20 };
-        let t = rule_tiles(&stamps, 7, part, 2).unwrap();
+        let how = Listing { rule: 2, ..Default::default() };
+        let t = rule_tiles(&stamps, 7, part, how).unwrap().words;
         // the corner, three tiles across (40 px), the rule
         assert_eq!(t[..4], [0, 0, 3, 2]);
-        let tile = |i: usize| {
-            let (first, count) = (t[4 + 2 * i] as usize, t[5 + 2 * i] as usize);
-            t[first..first + count].to_vec()
-        };
+        let tile = |i: usize| lots_of(&t, i).concat();
         // two rows of three tiles: the first two stamps (as the frame's 7th and 8th) in order
         assert_eq!(tile(0), [7, 8]);
         assert_eq!(tile(1), [8]);
@@ -23248,7 +24876,48 @@ mod tests {
         assert_eq!(tile(4), [8]);
         assert!(tile(5).is_empty());
         // and none reaching the part: nothing to lay
-        assert!(rule_tiles(&stamps[2..], 0, part, 1).is_none());
+        assert!(rule_tiles(&stamps[2..], 0, part, Listing { rule: 1, ..how }).is_none());
+        // a stamp in the stroke's own colour (no tint, none of the secondary colour, not laid
+        // behind) is listed as one, for the rule's passes to pass over where it changes nothing
+        let own = StampInstance { tint: [0.0, 1.0, 0.0, 1.0], ..stamp(5.0, 5.0, 2.0) };
+        let tinted = StampInstance { tint: [0.1, 1.0, 0.0, 1.0], ..own };
+        let behind = StampInstance { tip: -1.0, ..own };
+        let secondary = StampInstance { look: [0.0, 0.0, 0.5, 0.0], ..own };
+        let t = rule_tiles(&[own, tinted, behind, secondary, own], 7, part, how).unwrap().words;
+        assert_eq!(lots_of(&t, 0), [[7 | RULE_OWN_STAMP, 8, 9, 10, 11 | RULE_OWN_STAMP]]);
+        // and before each tile's, the highest transfer of its stamps, marked where one has a colour
+        // of its own
+        let at = |transfer: f32, s: StampInstance| StampInstance { more: [0.0, 0.0, transfer, 0.0], ..s };
+        let far = StampInstance { center: [39.0, 5.0], ..own };
+        let five = [at(0.4, own), at(0.75, own), at(0.5, tinted), at(0.9, far), at(0.2, far)];
+        let top = |t: &[u32], tile: usize, lot: usize| {
+            let before: usize = lots_of(t, tile)[..lot].iter().map(|lot| lot.len() + 2).sum();
+            t[t[4 + 2 * tile] as usize + before + 1]
+        };
+        let t = rule_tiles(&five, 0, part, how).unwrap().words;
+        assert_eq!([top(&t, 0, 0), top(&t, 2, 0)], [0.75f32.to_bits() | RULE_OWN_STAMP, 0.9f32.to_bits()]);
+        let t = rule_tiles(&five, 0, part, Listing { all: true, ..how }).unwrap().words;
+        assert_eq!([top(&t, 0, 0), top(&t, 2, 0)], [f32::INFINITY.to_bits(); 2]);
+        // in lots, each tile's one after another, those with none of its stamps left out
+        let cut = rule_tiles(&five, 0, part, Listing { lots: &[1, 2, 4], ..how }).unwrap();
+        let (a, b) = (RULE_OWN_STAMP, 0.4f32.to_bits());
+        assert_eq!(lots_of(&cut.words, 0), [vec![a], vec![1 | a], vec![2]]);
+        assert_eq!(lots_of(&cut.words, 2), [[3 | a], [4 | a]]);
+        assert_eq!((cut.stamps, cut.lots[0], cut.lots[2]), (5, [0, 2], [2, 3]));
+        assert!(cut.lots[1][0] > cut.lots[1][1], "no stamp on it");
+        let tops = [top(&cut.words, 0, 0), top(&cut.words, 0, 2), top(&cut.words, 2, 1)];
+        assert_eq!(tops, [b, 0.5f32.to_bits() | RULE_OWN_STAMP, 0.2f32.to_bits()]);
+        // on some of the canvas's tiles only, the first stamps on fewer
+        let mut all = second_waits::Tiles::none(80, 80);
+        all.add_rect(IRect::new(16, 0, 48, 16));
+        let mut new = second_waits::Tiles::none(80, 80);
+        new.add_rect(IRect::new(32, 0, 48, 16));
+        let only = Some(Only { early: 1, new: &new, all: &all });
+        let wide = [at(0.4, stamp(24.0, 8.0, 20.0)), at(0.6, stamp(24.0, 8.0, 20.0))];
+        let part = IRect { x0: 16, y0: 0, x1: 56, y1: 32 };
+        let t = rule_tiles(&wide, 0, part, Listing { only, about: true, ..how }).unwrap();
+        assert_eq!((t.rect, t.stamps), (IRect::new(16, 0, 48, 16), 3));
+        assert_eq!((lots_of(&t.words, 0), lots_of(&t.words, 1)), (vec![vec![1]], vec![vec![0, 1]]));
         // the strokes that take their rule this way
         assert_eq!(by_rule(Rendering::Gradual), Some(1));
         assert_eq!(by_rule(Rendering::Capped), Some(2));
@@ -23283,6 +24952,7 @@ mod tests {
                 pencil: false,
                 carry: true,
                 tip: false,
+                work: None,
             };
             let mut cuts = Vec::new();
             let mut at = 0;
@@ -23317,16 +24987,32 @@ mod tests {
         // a tile's full floats are the part's only in the lot they were written in (the rest of a
         // lot ended is taken from the half floats, as the whole stroke laid again rounds it)
         let mut carried = Carried::default();
-        let three = IRect { x0: 16, y0: 32, x1: 64, y1: 48 };
-        assert_eq!(carried.fresh(three, 100, 100), [0b111]);
-        carried.hold(three);
-        assert_eq!(carried.fresh(three, 100, 100), [0]);
-        assert_eq!(carried.fresh(IRect { x0: 0, y0: 32, x1: 32, y1: 48 }, 100, 100), [0b01]);
         carried.begin_lot();
-        assert_eq!(carried.fresh(three, 100, 100), [0b111]);
-        carried.hold(three);
+        let three = IRect { x0: 16, y0: 32, x1: 64, y1: 48 };
+        let fresh = |carried: &mut Carried, rect: IRect| {
+            let now = carried.lot;
+            carried.fresh(rect, 100, 100, std::iter::repeat(Some(now)))
+        };
+        let all = |lot: u32| std::iter::repeat_n(Some(Some(lot)), 3);
+        assert_eq!(fresh(&mut carried, three), [true; 3]);
+        let lot = carried.lot;
+        carried.hold(three, all(lot));
+        assert_eq!(fresh(&mut carried, three), [false; 3]);
+        assert_eq!(fresh(&mut carried, IRect { x0: 0, y0: 32, x1: 32, y1: 48 }), [true, false]);
+        carried.begin_lot();
+        assert_eq!(fresh(&mut carried, three), [true; 3]);
+        let lot = carried.lot;
+        carried.hold(three, all(lot));
         carried.forget();
-        assert_eq!(carried.fresh(three, 100, 100), [0b111]);
+        assert_eq!(fresh(&mut carried, three), [true; 3]);
+        // laid in a pass of several lots, each tile goes on from the first it has a stamp of, and is
+        // held in the last: in none of them, where that is past (laid on tiles that hadn't taken it)
+        let lot = carried.lot;
+        carried.hold(three, [Some(Some(lot)), None, Some(None)].into_iter());
+        let first = [Some(lot), Some(lot), Some(lot)].into_iter();
+        assert_eq!(carried.fresh(three, 100, 100, first), [false, true, true]);
+        let first = [None, Some(lot), Some(lot + 1)].into_iter();
+        assert_eq!(carried.fresh(three, 100, 100, first), [true, true, true]);
     }
 
     #[test]

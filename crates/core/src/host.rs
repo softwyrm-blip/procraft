@@ -57,7 +57,13 @@ impl CanvasSession {
         let waited = procraft_gpu::gpu_waited_here();
         st.draw_frame(view, format, size, screen, started);
         let waited = procraft_gpu::gpu_waited_here().saturating_sub(waited);
-        self.shared.stroke_lag.lock().shown(Instant::now(), waited);
+        // (when it shows on the screen isn't told here: see `stroke_lag.rs`)
+        let ended = {
+            let mut lag = self.shared.stroke_lag.lock();
+            lag.drawn(st.canvas.as_deref());
+            lag.shown(Instant::now(), waited, None)
+        };
+        self.shared.tell_strokes(ended, &mut st);
         self.shared.lands_on.note(&st);
         // (for a slow frame's line: see `CanvasSession::slow_frame_note`)
         self.shared.frame_notes.note(&st);
