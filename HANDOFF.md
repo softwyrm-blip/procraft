@@ -13,7 +13,7 @@
 - 自动构建：`.github/workflows/theme-apk.yml`（Actions 页 → Theme APK）
 - 安装包文件名：`procraft-theme-<版本>-arm64.apk`，约 318 MB，仅安卓 arm64
 - 改版版本号规则：上游 `X.Y.Z-xxx` → 改版 `X.Y.Z-theme.<rev>`，rev 取 `(运行号-1) % 98 + 1`，versionCode 随 rev 增大
-- **截至收尾时的最新发布**：`theme-0.0.9-theme.24-24`（含四主题、汉化、内置更新、笔刷收藏、对比度自检、取色面板紧凑化等；`update.json` 已指向 24）
+- **截至收尾时的最新发布**：`theme-0.0.9-theme.26-26`（含四主题、汉化、内置更新、笔刷收藏、对比度自检、取色面板紧凑化、色环居中修复等；`update.json` 已指向 26）
 - 主题对比度自检：`python tools/theme_contrast.py`（92 项，0 failed 才算过；改 `Theme.kt` 颜色后务必先跑它）
 - 上游文档：`README.md`、`docs/plugins.md`、`docs/icons/STYLE_GUIDE.md`；翻译检查工具 `python tools/check_i18n.py --catalog --complete`
 
@@ -175,3 +175,13 @@
    - 原因：面板 `PanelWidth = 376.dp`，`Disc`/`ModelDisc` 的 `Box` 用的是固定 `padding(start = 6.dp)`，而父 `Column` 是左对齐——最初 `DiscSide = 364.dp` 时 6+364+6 正好占满 376，看起来是居中的；后来缩到 300、284 后没有改成居中，所以偏左 46−6=40dp。`Harmony` 用的是 `PanelWidth / 2 - radius`，所以一直是对的；`Classic`/`ModelClassic` 用 `padding(horizontal = 16.dp)` + 344dp 也正好 376；`Value` 是 fillMaxWidth 不受影响；紧凑/悬浮选择器（`compact = true`）是 10 + 240 + 10 = 260 = `CompactWidth`，也是居中的。
    - 修复：`ColorPanel.kt` 新增 `private val DiscInset = (PanelWidth - DiscSide) / 2`（=46dp），`Disc` 与 `ModelDisc` 的 `short` 与常规分支的 `start` 由 `6.dp` 改为 `DiscInset`（compact 分支仍 10dp 不动）。`Disc` 的 KDoc 也同步改为「[DiscSide] square, centred in it」。
    - 以后若再改 `DiscSide`，`DiscInset` 会自动跟着居中，无需再手调。
+
+18. **同步上游 + 收藏标签页记忆修复（2026-12-20，theme.27）**
+   - **上游更新**：`git fetch https://github.com/bearcraft-studios/procraft.git main` 后上游领先 18 个提交（`75efef4b..2c7fcd11`：NixOS 包、x86_64 安卓包、GPU 大量修复/性能 #554、Pocket 修复、菜单/弹窗可滚动 #609、调色板重命名 #610 等），已 `git merge upstream/main` 合入。上游版本号仍 `0.0.9-beta / 901`，没变。
+     - 唯一冲突：`ColorPanel.kt` 调色板标题两处。上游把标题行抽成了 `PaletteHeader(...)`（新文件 `ui/PaletteHeader.kt`，内部直接用 `name`），我们的 fork 之前把标题经 `paletteTitle(p.name)` 本地化（`Basics`/`Earth` 走 `tr()`）。解决：采用上游 `PaletteHeader(...)`，但第一个参数传 `paletteTitle(p.name)`（两处调用都改了），其余（悬浮调色板、底部 ShortBottom、停靠调色板第 364 行）保持不变。
+     - 合并后核对：相对上游的改动文件集合与合并前完全一致（48 个文件），逐文件比对 fork 新增行只有 ColorPanel 那两处按预期改写；`check_i18n` zh-Hans 0 缺失；`theme_contrast.py` 92 项 0 failed。
+   - **收藏标签页 bug**：在「Favorites / 收藏」标签页里点选笔刷后，退出应用再进入，笔刷库会回到该笔刷原本所在的原版笔刷组（例如 Pencils）。
+     - 原因：`shownSet`（当前显示的集合，`FAVORITES_SET = -2`、`RECENT_SET = -1` 为虚拟集合）只存在 ViewModel 里，应用重启后重置为 `0`；打开笔刷库时 `libraryOpens()` 看到 `shownSet >= 0` 就把它改成当前笔刷所在的组 `currentBrush.set`，于是收藏视图丢失。同一会话内关闭再打开没事（`shownSet` 仍为 -2，`libraryOpens` 不动负数）。
+     - 修复（`CanvasViewModel.kt`）：`shownSet` 改为 backing property `shownSetState`，初始化读 `interfacePrefs` 的 `brush_shown_set`（`BRUSH_SHOWN_SET`），只接受负值（非负按 0 处理）；setter 里：写入负值（`RECENT_SET`/`FAVORITES_SET`）时持久化，写入 `>= 0` 的真实组时清掉该键。这样收藏/最近两个虚拟视图在重启后仍被记住，而普通组仍按上游设计在打开时回到当前笔刷所在的组。
+     - 注意：`toggle(Panel.BRUSHES)` → `libraryOpens()` 对负数不动；`BrushLibrary` 的 `spot.start` 为 null 时会 `revealRow` 到 `shownSet + 2`（收藏是第 0 行）并滚动到当前笔刷所在行。
+   - 验证：`python tools/check_i18n.py --catalog --complete 2>&1 | grep zh-Hans` 为空；`python tools/theme_contrast.py` 92 项 0 failed；本机无 JDK，Kotlin 改动靠 CI 构建验证。
