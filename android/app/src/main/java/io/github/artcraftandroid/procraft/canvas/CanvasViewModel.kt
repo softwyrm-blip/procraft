@@ -2440,8 +2440,23 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var currentBrush by mutableStateOf<BrushInfo?>(null)
         private set
-    var shownSet by mutableStateOf(0)
-        private set
+    /**
+     * The set the library shows: one of [brushSets], or [RECENT_SET] or [FAVORITES_SET]. A view
+     * ([shownSet] below 0) is kept with the interface settings, so the library opens on it again
+     * after the app restarts, as it does when it is closed and opened again; a set of the library
+     * is not, and the library opens on the brush in use's own (see [libraryOpens]).
+     */
+    private var shownSetState by mutableStateOf(interfacePrefs.getInt(BRUSH_SHOWN_SET, 0).takeIf { it < 0 } ?: 0)
+    var shownSet: Int
+        get() = shownSetState
+        private set(set) {
+            shownSetState = set
+            if (set < 0) {
+                interfacePrefs.edit().putInt(BRUSH_SHOWN_SET, set).apply()
+            } else if (interfacePrefs.contains(BRUSH_SHOWN_SET)) {
+                interfacePrefs.edit().remove(BRUSH_SHOWN_SET).apply()
+            }
+        }
     /** The Recent set: the pinned brushes, then those last painted with, the latest first. */
     var recentBrushes by mutableStateOf<List<RecentBrush>>(emptyList())
         private set
@@ -11714,6 +11729,7 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
         const val LIGHT_INTERFACE = "light_interface"
         const val THEME = "theme"
         const val BRUSH_FAVORITES = "brush_favorites"
+        const val BRUSH_SHOWN_SET = "brush_shown_set"
         const val BRUSH_CURSOR = "brush_cursor"
         const val CURSOR_SHOWS = "cursor_shows"
         const val PEN_HOVERED = "pen_hovered"
