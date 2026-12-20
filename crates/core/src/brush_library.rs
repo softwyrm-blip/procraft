@@ -550,6 +550,9 @@ struct SavedChoices {
     recents: Vec<(usize, usize)>,
     #[serde(default)]
     pinned: Vec<(usize, usize)>,
+    /// The brushes starred as favourites, in the order they were starred.
+    #[serde(default)]
+    favorites: Vec<(usize, usize)>,
     /// The brushes QuickMenu buttons are set to, by their keys.
     #[serde(default)]
     quick: Vec<(u64, usize, usize)>,
@@ -1146,6 +1149,7 @@ impl State {
         self.sliders.clear();
         self.recent_brushes.clear();
         self.pinned_brushes.clear();
+        self.favorite_brushes.clear();
         self.quick_brushes.clear();
         (self.paint_brush, self.erase_brush, self.smudge_brush) = ((0, 0), (0, 0), (0, 0));
     }
@@ -1163,6 +1167,7 @@ impl State {
             sliders,
             recents: self.recent_brushes.clone(),
             pinned: self.pinned_brushes.clone(),
+            favorites: self.favorite_brushes.clone(),
             quick: self.quick_brushes.iter().map(|&(key, (s, i))| (key, s, i)).collect(),
         };
         serde_json::to_string(&choices).unwrap_or_default()
@@ -1562,8 +1567,8 @@ impl State {
             .into_iter()
             .filter_map(|((tool, s, i), v)| f((s, i)).map(|(s, i)| ((tool, s, i), v)))
             .collect();
-        // the Recent set's brushes follow theirs, those gone leaving it
-        for list in [&mut self.recent_brushes, &mut self.pinned_brushes] {
+        // the Recent set's and the favourites' brushes follow theirs, those gone leaving them
+        for list in [&mut self.recent_brushes, &mut self.pinned_brushes, &mut self.favorite_brushes] {
             let mut moved: Vec<(usize, usize)> = Vec::new();
             for place in std::mem::take(list).into_iter().filter_map(&f) {
                 if !moved.contains(&place) {
@@ -1576,6 +1581,7 @@ impl State {
         let holds = |&(s, i): &(usize, usize)| library.get(s).is_some_and(|set| i < set.brushes.len());
         self.recent_brushes.retain(holds);
         self.pinned_brushes.retain(holds);
+        self.favorite_brushes.retain(holds);
         // two brushes made one can leave a place in both lists: pinned, it shows once, there
         let pinned = &self.pinned_brushes;
         self.recent_brushes.retain(|place| !pinned.contains(place));
@@ -1642,6 +1648,37 @@ impl CanvasSession {
         } else {
             st.pinned_brushes.retain(|&p| p != place);
             st.note_recent(place);
+        }
+        true
+    }
+
+    /// The brushes starred as favourites, in the order they were starred.
+    pub fn favorite_brushes(&self) -> Vec<crate::brushes::BrushInfo> {
+        let st = self.shared.lock();
+        st.favorite_brushes
+            .iter()
+            .filter_map(|&(s, i)| {
+                Some(crate::brushes::BrushInfo {
+                    set: u32::try_from(s).ok()?,
+                    index: u32::try_from(i).ok()?,
+                    name: st.brush_display_name((s, i))?,
+                })
+            })
+            .collect()
+    }
+
+    /// Stars a brush as a favourite (shown in the Favourites set, after those starred before it),
+    /// or takes the star away. False if it isn't a brush there, or it is as asked already.
+    pub fn set_favorite_brush(&self, set: u32, index: u32, favorite: bool) -> bool {
+        let place = (set as usize, index as usize);
+        let mut st = self.shared.lock();
+        if !st.holds(place) || favorite == st.favorite_brushes.contains(&place) {
+            return false;
+        }
+        if favorite {
+            st.favorite_brushes.push(place);
+        } else {
+            st.favorite_brushes.retain(|&p| p != place);
         }
         true
     }
@@ -1895,6 +1932,7 @@ impl CanvasSession {
         st.quick_brushes.retain(|q| q.1 != (s, i));
         st.recent_brushes.retain(|&p| p != (s, i));
         st.pinned_brushes.retain(|&p| p != (s, i));
+        st.favorite_brushes.retain(|&p| p != (s, i));
         st.move_brush_refs(|(rs, ri)| match (rs == s, ri.cmp(&i)) {
             (true, std::cmp::Ordering::Greater) => Some((rs, ri - 1)),
             // the brush below moves up into its place, or the one above when it was last
@@ -2312,7 +2350,14 @@ impl CanvasSession {
             let st = self.shared.lock();
             let Some(set) = st.library.get(at).filter(|s| s.plugin.as_deref() == Some(id)) else { return false };
             let sets = serde_json::to_value(st.sets_saved(std::slice::from_ref(set), Images::Whole));
-            sets.and_then(|sets| serde_json::to_string(&ParkedSets { place: at, sets }))
+            let favorites = st
+                .favorite_brushes
+                .iter()
+                .enumerate()
+                .filter(|&(_, &(s, _))| s == at)
+                .map(|(order, &(_, i))| (order, 0, i))
+                .collect();
+            sets.and_then(|sets| serde_json::to_string(&ParkedSets { place: at, sets, favorites }))
         };
         let Ok(json) = json else { return false };
         let path = parked_set_file(dir, id);
@@ -2357,6 +2402,16 @@ impl CanvasSession {
             st.library.insert(place + k, set);
         }
         st.move_brush_refs(|(rs, ri)| Some(if rs >= place { (rs + n, ri) } else { (rs, ri) }));
+        // the favourites it hid, starred again about where they stood in the order starred
+        let mut favorites = parked.favorites.clone();
+        favorites.sort_unstable();
+        for (order, offset, i) in favorites {
+            let favorite = (place + offset, i);
+            if offset < n && st.holds(favorite) && !st.favorite_brushes.contains(&favorite) {
+                let at = order.min(st.favorite_brushes.len());
+                st.favorite_brushes.insert(at, favorite);
+            }
+        }
         true
     }
 
@@ -2432,6 +2487,10 @@ fn taken<T>(slot: &std::sync::Mutex<Option<T>>) -> Option<T> {
 struct ParkedSets {
     place: usize,
     sets: serde_json::Value,
+    /// The favourites in the hidden set, as (their place in the order starred, set among the
+    /// hidden ones, brush in it), so they come back starred when the set does.
+    #[serde(default)]
+    favorites: Vec<(usize, usize, usize)>,
 }
 
 /// Where a plugin's set of brushes waits beside the brushes while its plugin doesn't give it (see
@@ -2617,6 +2676,7 @@ impl CanvasSession {
         let sliders: Vec<(u8, usize, usize, f32, f32)> = each(&saved, "sliders").into_iter().flatten().collect();
         let recents: Vec<(usize, usize)> = each(&saved, "recents").into_iter().flatten().collect();
         let pinned: Vec<(usize, usize)> = each(&saved, "pinned").into_iter().flatten().collect();
+        let favorites: Vec<(usize, usize)> = each(&saved, "favorites").into_iter().flatten().collect();
         let quick: Vec<(u64, usize, usize)> = each(&saved, "quick").into_iter().flatten().collect();
         let mut guard = self.shared.lock();
         let st = &mut *guard;
@@ -2638,6 +2698,12 @@ impl CanvasSession {
         for place in pinned {
             if st.holds(place) && !st.pinned_brushes.contains(&place) {
                 st.pinned_brushes.push(place);
+            }
+        }
+        st.favorite_brushes.clear();
+        for place in favorites {
+            if st.holds(place) && !st.favorite_brushes.contains(&place) {
+                st.favorite_brushes.push(place);
             }
         }
         st.recent_brushes.clear();
@@ -3041,6 +3107,7 @@ mod keeping {
                 }
                 11 => {
                     s.pin_recent_brush(set, index, next(2) == 0);
+                    s.set_favorite_brush(set, index, next(2) == 0);
                     let key = s.quick_brush_key(set, index);
                     let _ = s.quick_brush(key);
                 }
@@ -3081,6 +3148,11 @@ mod keeping {
             for r in &recent {
                 assert!(holds(r.set, r.index), "step {step}: recent {}-{}", r.set, r.index);
                 assert!(places.insert((r.set, r.index)), "step {step}: recent {}-{} twice", r.set, r.index);
+            }
+            let mut favorites = std::collections::HashSet::new();
+            for b in s.favorite_brushes() {
+                assert!(holds(b.set, b.index), "step {step}: favourite {}-{}", b.set, b.index);
+                assert!(favorites.insert((b.set, b.index)), "step {step}: favourite {}-{} twice", b.set, b.index);
             }
             for (i, set) in sets.iter().enumerate() {
                 if let Some(chosen) = set.chosen {
@@ -3677,6 +3749,98 @@ mod recent {
         assert!(t.load_brush_choices(s.saved_brush_choices()));
         assert_eq!(names(&t, &seen), was);
         assert_eq!(t.recent_brushes().len(), 3);
+    }
+}
+
+#[cfg(test)]
+mod favorites {
+    use crate::CanvasSession;
+
+    /// The favourites as places, in the order starred.
+    fn places(s: &CanvasSession) -> Vec<(u32, u32)> {
+        s.favorite_brushes().iter().map(|b| (b.set, b.index)).collect()
+    }
+
+    fn name(s: &CanvasSession, set: u32, index: u32) -> String {
+        s.brush_library()[set as usize].brushes[index as usize].name.clone()
+    }
+
+    #[test]
+    fn favourites_follow_their_brushes_as_the_library_changes() {
+        let s = CanvasSession::new(32, 32);
+        // star two brushes of the second set and one of the third, in that order
+        let (a, b, c) = (name(&s, 1, 1), name(&s, 1, 3), name(&s, 2, 0));
+        assert!(s.set_favorite_brush(1, 1, true));
+        assert!(s.set_favorite_brush(1, 3, true));
+        assert!(s.set_favorite_brush(2, 0, true));
+        assert!(!s.set_favorite_brush(1, 1, true), "already starred");
+        assert!(!s.set_favorite_brush(99, 0, true), "no brush there");
+        assert_eq!(places(&s), [(1, 1), (1, 3), (2, 0)]);
+
+        // a new brush at the top of their set pushes the two in it down, still on their brushes
+        assert_eq!(s.new_brush(1), Some(0));
+        assert_eq!(places(&s), [(1, 2), (1, 4), (2, 0)]);
+        // a copy of the first favourite goes just above it; the copy is not starred, the
+        // favourite moves down with its brush
+        assert_eq!(s.duplicate_brush(1, 2), Some(2));
+        assert_eq!(places(&s), [(1, 3), (1, 5), (2, 0)]);
+        // deleting a brush above them brings them up; deleting a favourite itself takes it out,
+        // and the brush that moves into its place does not take its star
+        assert!(s.delete_brush(1, 0));
+        assert_eq!(places(&s), [(1, 2), (1, 4), (2, 0)]);
+        assert!(s.delete_brush(1, 2));
+        assert_eq!(places(&s), [(1, 3), (2, 0)]);
+        assert_eq!(s.favorite_brushes()[0].name, b);
+        // their sets moved about, the favourites go with them
+        assert!(s.move_brush_set(2, 0));
+        assert_eq!(places(&s), [(2, 3), (0, 0)]);
+        assert_eq!(s.favorite_brushes()[1].name, c);
+        // a set deleted takes its favourites with it
+        assert!(s.delete_brush_set(0));
+        assert_eq!(places(&s), [(1, 3)]);
+        assert_eq!(s.favorite_brushes()[0].name, b);
+        let _ = a;
+        // unstarring, then starring again, puts it at the end of the order
+        assert!(s.set_favorite_brush(0, 0, true));
+        assert!(s.set_favorite_brush(1, 3, false));
+        assert!(s.set_favorite_brush(1, 3, true));
+        assert_eq!(places(&s), [(0, 0), (1, 3)]);
+    }
+
+    #[test]
+    fn two_favourites_combined_leave_one() {
+        let s = CanvasSession::new(32, 32);
+        // in the set of ours from before, whose first brushes are no dual brushes
+        let l = s.brush_library().len() - 1;
+        s.shared.lock().library[l].origins.fill(None);
+        assert!(s.set_favorite_brush(l as u32, 0, true));
+        assert!(s.set_favorite_brush(l as u32, 1, true));
+        assert!(s.combine_brushes(l as u32, 0, 1));
+        assert_eq!(places(&s), [(l as u32, 0)]);
+    }
+
+    #[test]
+    fn favourites_are_kept_with_the_choices_and_old_choices_load() {
+        let s = CanvasSession::new(32, 32);
+        assert!(s.set_favorite_brush(1, 2, true));
+        assert!(s.set_favorite_brush(0, 0, true));
+        let kept = s.saved_brush_choices();
+        assert!(kept.contains("\"favorites\":[[1,2],[0,0]]"), "{kept}");
+        let t = CanvasSession::new(32, 32);
+        assert!(t.load_brush_library(s.saved_brush_library()));
+        assert!(t.load_brush_choices(kept.clone()));
+        assert_eq!(places(&t), [(1, 2), (0, 0)], "order kept");
+        // choices kept before favourites existed (no field) still load, with none starred;
+        // places the library no longer has, and a place twice, are left out
+        let old = kept.replace(",\"favorites\":[[1,2],[0,0]]", "");
+        assert_ne!(old, kept);
+        let u = CanvasSession::new(32, 32);
+        assert!(u.load_brush_library(s.saved_brush_library()));
+        assert!(u.load_brush_choices(old));
+        assert!(places(&u).is_empty());
+        let damaged = kept.replace("[[1,2],[0,0]]", "[[1,2],[1,2],[99,0]]");
+        assert!(u.load_brush_choices(damaged));
+        assert_eq!(places(&u), [(1, 2)]);
     }
 }
 
