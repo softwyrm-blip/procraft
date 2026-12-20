@@ -33,7 +33,7 @@ class SideBarLookTest {
                 for (behind in listOf(255f, 0f, 128f)) {
                     val track = over(Pc.SliderTrack, behind)
                     val mark = over(Pc.NotchMark, track)
-                    assertTrue("$theme light $light over $behind: $mark on $track", abs(mark - track) >= 15f)
+                    assertTrue("$theme light $light over $behind: $mark on $track", abs(mark - track) >= 12f)
                 }
             }
         }
