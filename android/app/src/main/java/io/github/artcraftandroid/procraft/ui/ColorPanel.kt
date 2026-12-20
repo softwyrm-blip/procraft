@@ -639,7 +639,7 @@ private fun FloatingPalettes(vm: CanvasViewModel, c: ColorPick) {
     ) {
         itemsIndexed(vm.palettes) { i, p ->
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(FloatingGroup)) {
-                PaletteHeader(paletteTitle(p.name), i == vm.defaultPalette, floating = true, renaming == i, { renaming = i }, { vm.renamePalette(i, it); renaming = null }) { PaletteMenu(vm, i) }
+                PaletteHeader(if (renaming == i) p.name else paletteTitle(p.name), i == vm.defaultPalette, floating = true, renaming == i, { renaming = i }, { vm.renamePalette(i, it); renaming = null }) { PaletteMenu(vm, i) }
                 if (vm.paletteCards) {
                     // as measured: the tiles' block with its top corners rounded
                     PaletteTiles(vm, c, i, p, across = 2, modifier = Modifier.clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp)))
@@ -1573,7 +1573,7 @@ private fun Palettes(vm: CanvasViewModel, c: ColorPick, listHeight: Dp) {
     ) {
         itemsIndexed(vm.palettes) { i, p ->
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Pc.SetCell)) {
-                PaletteHeader(paletteTitle(p.name), i == vm.defaultPalette, floating = false, renaming == i, { renaming = i }, { vm.renamePalette(i, it); renaming = null }) { PaletteMenu(vm, i) }
+                PaletteHeader(if (renaming == i) p.name else paletteTitle(p.name), i == vm.defaultPalette, floating = false, renaming == i, { renaming = i }, { vm.renamePalette(i, it); renaming = null }) { PaletteMenu(vm, i) }
                 if (cards) PaletteTiles(vm, c, i, p) else SwatchGrid(vm, c, i, p, Modifier, droppable = false)
             }
         }

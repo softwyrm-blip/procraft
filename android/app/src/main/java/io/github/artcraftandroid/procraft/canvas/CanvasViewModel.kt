@@ -2446,7 +2446,7 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
      * after the app restarts, as it does when it is closed and opened again; a set of the library
      * is not, and the library opens on the brush in use's own (see [libraryOpens]).
      */
-    private var shownSetState by mutableStateOf(interfacePrefs.getInt(BRUSH_SHOWN_SET, 0).takeIf { it < 0 } ?: 0)
+    private var shownSetState by mutableStateOf(interfacePrefs.getInt(BRUSH_SHOWN_SET, 0).takeIf { it == RECENT_SET || it == FAVORITES_SET } ?: 0)
     var shownSet: Int
         get() = shownSetState
         private set(set) {

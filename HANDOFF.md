@@ -13,7 +13,7 @@
 - 自动构建：`.github/workflows/theme-apk.yml`（Actions 页 → Theme APK）
 - 安装包文件名：`procraft-theme-<版本>-arm64.apk`，约 318 MB，仅安卓 arm64
 - 改版版本号规则：上游 `X.Y.Z-xxx` → 改版 `X.Y.Z-theme.<rev>`，rev 取 `(运行号-1) % 98 + 1`，versionCode 随 rev 增大
-- **截至收尾时的最新发布**：`theme-0.0.9-theme.26-26`（含四主题、汉化、内置更新、笔刷收藏、对比度自检、取色面板紧凑化、色环居中修复等；`update.json` 已指向 26）
+- **最新发布**：见文末最新一节（截至 2026-12-20 晚为 `theme-0.0.9-theme.27-27`，`update.json` 已指向 27；含四主题、汉化、内置更新、笔刷收藏、对比度自检、取色面板紧凑化、色环居中与收藏页记忆修复等）
 - 主题对比度自检：`python tools/theme_contrast.py`（92 项，0 failed 才算过；改 `Theme.kt` 颜色后务必先跑它）
 - 上游文档：`README.md`、`docs/plugins.md`、`docs/icons/STYLE_GUIDE.md`；翻译检查工具 `python tools/check_i18n.py --catalog --complete`
 
@@ -31,7 +31,7 @@
      - MATCHA（抹茶奶绿，后加）：深色 `#16211B → #EFF7EC`，浅色 `#33453A → #EDF6E8`；强调色 深 `#9CC9A2` / 浅 `#4F8160`。除配色外还有专属造型：`SideBarCorner` 26dp（其余 20）、`SliderCorner` 17dp（其余 13）、顶部栏玻璃更透（浅 `0xD9DCEAD6` / 深 alpha `0xD9`）。zh 词条 `Matcha` → `抹茶奶绿`。
    - `tinted()` 把界面蓝替换为主题强调色（插件 accent 优先）；`Surround`、`LightPanel` 等改走 `themed()`。
    - 24 个 UI 文件 233 处 `if (Pc.light) Color(浅) else Color(深)` 批量改为 `Pc.pick(深, 浅)`（剩余约 19 处 `Color.Black/White` 明暗翻转未改，可接受）。
-   - `CanvasViewModel`：`theme` 状态 + `changeTheme()`，存 SharedPreferences `"interface"` 键 `theme`（`blossom`/`bluebell`）。
+   - `CanvasViewModel`：`theme` 状态 + `changeTheme()`，存 SharedPreferences `"interface"` 键 `theme`（`blossom`/`bluebell`/`matcha`/`peach`，后两个见第 12 节）。
    - `ActionsPanel`：Prefs 页最上方新增 `Theme` 行，菜单选 `Soft Blossom` / `Bluebell`。
    - 概念稿配色（HTML 不在仓库里，仅原电脑工作区）：BLOSSOM 奶油白 #FFF8F5 / 胭脂粉 #F6D9DF / 玫瑰粉 #E58A9B / 藕荷紫 #C9A3E0 / 蜜桃橙 #F8C3A5 / 深梅 #4A3340；BLUEBELL 雾白 #F8FBFE / 冰川蓝 #DCEBF9 / 海盐蓝 #7FA8DC / 长春花蓝 #A9B8EE / 薄荷青 #BFE3EA / 深海蓝 #2E3B55。
 
@@ -185,4 +185,23 @@
      - 修复（`CanvasViewModel.kt`）：`shownSet` 改为 backing property `shownSetState`，初始化读 `interfacePrefs` 的 `brush_shown_set`（`BRUSH_SHOWN_SET`），只接受负值（非负按 0 处理）；setter 里：写入负值（`RECENT_SET`/`FAVORITES_SET`）时持久化，写入 `>= 0` 的真实组时清掉该键。这样收藏/最近两个虚拟视图在重启后仍被记住，而普通组仍按上游设计在打开时回到当前笔刷所在的组。
      - 注意：`toggle(Panel.BRUSHES)` → `libraryOpens()` 对负数不动；`BrushLibrary` 的 `spot.start` 为 null 时会 `revealRow` 到 `shownSet + 2`（收藏是第 0 行）并滚动到当前笔刷所在行。
    - 验证：`python tools/check_i18n.py --catalog --complete 2>&1 | grep zh-Hans` 为空；`python tools/theme_contrast.py` 92 项 0 failed；本机无 JDK，Kotlin 改动靠 CI 构建验证。
-   - **构建被 GitHub 挡住（待处理）**：推送 `9ba69027` 后调 `POST .../actions/workflows/theme-apk.yml/dispatches` 返回 `422 Actions has been disabled for this repository.`（换 `ci.yml` 同样报错；但 `GET /repos/.../actions/permissions` 仍显示 `enabled: true`、工作流 `state: active`）。按 GitHub 文档这是「GitHub 控制的禁用状态」，改仓库设置没用，只能查账号邮箱 / 在浏览器打开 Actions 页看提示，并到 https://support.github.com/contact 申诉恢复。**另**：排查时误调了一次旧运行 `50495626996` 的 rerun（旧代码 `df267dea`），它卡在 `queued`（cancel 返回 409「not yet queued」、DELETE 403），Actions 恢复后如果它开始跑要立刻取消（它会在旧代码上发布 `theme.27`），再手动触发新的构建（`theme.28`）。
+   - ~~构建被 GitHub 挡住~~：已恢复，theme.27 于 2026-12-20 成功发布；旧 run 26 的实际风险与后续处理见第 19 节。
+
+19. **接手审查与流水线/更新器修复（2026-12-20 晚，Muse）**
+   - 背景：主人让 Muse（手机端个人智能体）接手日常维护：每周一上午复查上游同步与周构建，有更新合并兼容、出包并汇报；可顺手修小问题；每次更新都要在本文件写带日期的说明，方便其他 AI 接手。主人其他电脑上的 AI 照常可用（同一 GitHub 账号多处授权不冲突），但不要与别的 AI 同时改同一批文件，动手前先拉最新 `origin/main`，绝不 force push。
+   - Actions 已恢复：run 27（`6494df57`）构建成功，`theme-0.0.9-theme.27-27` 已发布，`update.json` 指向 27。旧 run 26（`50495626996`，旧代码 `df267dea`）仍 `queued`；审查确认它即使跑起来也不会在旧代码上发 theme.27——job 检出的是当前 `main`，版本号按 run 号算 theme.26 且 tag 已存在，发布会失败；实际风险是白跑约 20 分钟，若拖到上游升版后才跑则可能以 rev.26 成为 latest。仍建议取消（等主人确认）。
+   - 本轮修复（审查发现的问题）：
+     - `theme-apk.yml` 加 `concurrency: theme-apk`（排队不取消）；`prepare` 输出要构建的 SHA，`stock-quick-looks`/`apk` 检出该 SHA 而不是浮动的 `main`，避免并发/排队运行构建到别的提交。
+     - 发布前校验：现有 latest Release 的 run 号若不小于本次 run 号，拒绝发布，防止旧的排队运行覆盖新版本与 `update.json`。
+     - 签名 fail closed：四个签名 secret 任一缺失直接构建失败，不再静默发布调试签名的包（那种包无法覆盖安装固定签名版，应用内更新会把用户引到装不上的包）。
+     - `UpdateCheck.kt` 新增 `isNewerVersion()` 做真正的版本比较（`X.Y.Z-theme.N` / `X.Y.Z-beta`，同基数 theme 版新于 beta），只在严格更新时报 Newer；此前只比相等，当前版本比 latest 新（手动包、Release 撤回、jsDelivr 旧缓存）会把降级当更新推送。新增 `UpdateCheckTest.kt` 覆盖 `versionOfTag` 与版本比较。
+     - 下载加固：只允许 https（重定向降级到 http 直接失败）；无 SHA-256 时只走 GitHub 直链，不走第三方镜像。
+     - 调色板重命名不再把中文译名写回数据：`ColorPanel.kt` 两处 `PaletteHeader` 在重命名时传原始名 `p.name`、平时传 `paletteTitle(p.name)`（此前中文界面点一下 Basics 名字再失焦，调色板就被永久改名为「基础」）。
+     - `shownSetState` 初始化只接受 `RECENT_SET`/`FAVORITES_SET` 两个负值，异常负值按 0 处理。
+     - 工作流头部注释补齐四主题与签名 fail-closed 说明。
+   - 审查发现但**本轮未修**（按重要性）：
+     - **笔刷收藏位置键不重映射**（最重要）：收藏存 `"set:index"`，移动笔刷组、在组顶新建笔刷、删除笔刷/组、复制组、切换笔刷库时都不更新收藏键。后果不只是「失效被忽略」，多数情况下位置上仍有笔刷，收藏会悄悄变成另一支笔刷，删掉的键还会在新笔刷占位时「复活」。短期应在上述操作里同步重映射/清理收藏键；长期改存稳定 id（需动 Rust 核心）。
+     - **定时同步推不动上游的工作流文件**：周一合并用默认 `GITHUB_TOKEN`（只有 `contents: write`），GitHub 不允许它改 `.github/workflows/`，上游改了工作流时自动同步推送会失败，且 token 推送不触发 CI。要么配带 `workflow` scope 的 PAT secret，要么接受上游改工作流时人工合并（Muse 每周一复查时会处理）。
+     - **版本号 rev 每 98 次构建回绕**：`rev = (run-1) % 98 + 1`，run 99 时同上游版本回到 theme.1、versionCode 变小无法覆盖更新。run 27 起还有约 72 次余量，run 到 90 前定新方案（如 rev 到顶时人为抬 patch 位）。
+     - 下载对话框无法取消、无断点续传；`apkMatches` 在主线程解析大 APK；下载后 cache 不清理。收藏为空时无空状态提示；Bluebell 收藏图标小圆环被裁；更新检查失败会把英文 exception message 弹给用户。`dtolnay/rust-toolchain@master` 为浮动引用、顶层 `contents: write` 权限偏大，可做供应链加固。
+   - 验证：`theme_contrast.py` 92 项 0 failed；`check_i18n.py --catalog --complete` zh-Hans 无缺失；Kotlin/工作流改动靠本次触发的 CI 构建验证（结果见 Release 与 Actions）。

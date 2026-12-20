@@ -45,6 +45,24 @@ internal fun versionOfTag(tag: String): String {
     return rest.substring(0, cut)
 }
 
+/**
+ * Whether [candidate] is a strictly newer version than [current]: `X.Y.Z-theme.N` (this mod) and
+ * `X.Y.Z-beta` (upstream) are understood, a theme build of the same base counting as newer than the
+ * beta. Anything unrecognised is not newer, so a stale manifest or a withdrawn release can never
+ * offer a downgrade as an "update".
+ */
+internal fun isNewerVersion(candidate: String, current: String): Boolean {
+    fun parts(version: String): List<Int>? {
+        val match = Regex("""^(\d+)\.(\d+)\.(\d+)(?:-theme\.(\d+)|-beta)?$""").matchEntire(version.trim()) ?: return null
+        val (major, minor, patch, theme) = match.destructured
+        // A plain/beta build of a base version sorts before every theme build of it.
+        return listOf(major.toInt(), minor.toInt(), patch.toInt(), theme.toIntOrNull() ?: 0)
+    }
+    val next = parts(candidate) ?: return false
+    val now = parts(current) ?: return candidate != current
+    return next.zip(now).firstOrNull { (a, b) -> a != b }?.let { (a, b) -> a > b } ?: false
+}
+
 /** CDN copies of update.json (written by the workflow at each release), tried when the GitHub API fails. */
 internal val UPDATE_MANIFESTS = listOf(
     "https://cdn.jsdelivr.net/gh/softwyrm-blip/procraft@main/update.json",
@@ -83,7 +101,7 @@ private fun checkGitHubApi(currentVersion: String): UpdateResult {
         val json = JSONObject(body)
         val version = versionOfTag(json.optString("tag_name"))
         if (version.isEmpty()) return UpdateResult.Failed(tr("What came back can't be read."))
-        if (version == currentVersion) return UpdateResult.Latest
+        if (!isNewerVersion(version, currentVersion)) return UpdateResult.Latest
         var apkUrl = ""
         val assets = json.optJSONArray("assets")
         if (assets != null) {
@@ -120,7 +138,7 @@ private fun checkManifest(url: String, currentVersion: String): UpdateResult {
         val json = JSONObject(conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
         val version = json.optString("version")
         if (version.isEmpty()) return UpdateResult.Failed(tr("What came back can't be read."))
-        if (version == currentVersion) return UpdateResult.Latest
+        if (!isNewerVersion(version, currentVersion)) return UpdateResult.Latest
         UpdateResult.Newer(version, json.optString("notes").trim(), json.optString("apkUrl"), json.optString("sha256").lowercase())
     } catch (e: Exception) {
         UpdateResult.Failed(e.message ?: tr("Couldn't connect. Check your internet connection."))
@@ -142,6 +160,7 @@ internal fun downloadApk(url: String, target: java.io.File, onProgress: (Int) ->
     if (url.isEmpty()) return false
     return try {
         var current = URL(url)
+        if (current.protocol != "https") return false
         var redirects = 0
         var done = false
         while (!done && redirects <= 5) {
@@ -157,6 +176,7 @@ internal fun downloadApk(url: String, target: java.io.File, onProgress: (Int) ->
                 c.disconnect()
                 if (location.isNullOrEmpty()) return false
                 current = URL(current, location)
+                if (current.protocol != "https") return false
                 redirects++
                 continue
             }
@@ -223,7 +243,10 @@ internal fun downloadUpdate(
     expectedSha256: String,
     onProgress: (Int) -> Unit,
 ): Boolean {
-    for (url in urls) {
+    // Third-party mirrors are only trusted with a SHA-256 to check against; without one,
+    // only the direct GitHub address (the first) is tried.
+    val candidates = if (expectedSha256.isEmpty()) urls.take(1) else urls
+    for (url in candidates) {
         if (url.isEmpty()) continue
         target.delete()
         onProgress(0)

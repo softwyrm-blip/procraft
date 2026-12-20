@@ -1,5 +1,5 @@
-# Builds a theme-modded ProCraft APK: Soft Blossom (rose) and Bluebell (blue), switchable in
-# Actions › Prefs › Theme, each in dark and light.
+# Builds a theme-modded ProCraft APK: Soft Blossom, Bluebell, Matcha and Peach Oolong, switchable
+# in Actions › Prefs › Theme, each in dark and light.
 #
 # - Manual run: Actions › Theme APK › Run workflow. Always builds and publishes a release.
 # - Weekly (Monday 04:00 Beijing): first merges upstream main into this fork's main (a conflict
@@ -9,10 +9,10 @@
 # - Each build publishes a release tagged theme-<version>-<run> with the arm64 APK, so Obtainium
 #   can follow this fork's releases instead of upstream's.
 #
-# For a stable signing key across builds, add the secrets PROCRAFT_KEYSTORE_BASE64,
-# PROCRAFT_KEYSTORE_PASSWORD, PROCRAFT_KEY_ALIAS and PROCRAFT_KEY_PASSWORD (a .p12 keystore, base64
-# encoded). Without them the build is signed with the runner's debug key: it installs, but a later
-# build may not install over it.
+# Signing uses the fixed key from the secrets PROCRAFT_KEYSTORE_BASE64, PROCRAFT_KEYSTORE_PASSWORD,
+# PROCRAFT_KEY_ALIAS and PROCRAFT_KEY_PASSWORD (a .p12 keystore, base64 encoded). If any is missing
+# the build fails rather than publishing a debug-signed APK that cannot install over the fixed-key
+# builds users already have.
 name: Theme APK
 
 on:
@@ -22,6 +22,12 @@ on:
 
 permissions:
   contents: write
+
+# One theme build at a time, queued rather than cancelled: two runs racing to publish could
+# otherwise leave an older build as the latest release / update.json.
+concurrency:
+  group: theme-apk
+  cancel-in-progress: false
 
 env:
   CARGO_TERM_COLOR: always
@@ -35,6 +41,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       build: ${{ steps.decide.outputs.build }}
+      sha: ${{ steps.head.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -81,6 +88,10 @@ jobs:
             echo "Nothing to build: nothing changed since $last." >>"$GITHUB_STEP_SUMMARY"
           fi
 
+      - name: Record the commit to build
+        id: head
+        run: echo "sha=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"
+
   stock-quick-looks:
     name: Render bundled brush previews
     needs: prepare
@@ -90,7 +101,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ needs.prepare.outputs.sha }}
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_VERSION }}
@@ -118,7 +129,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ needs.prepare.outputs.sha }}
           fetch-depth: 0
 
       - uses: actions/download-artifact@v4
@@ -166,13 +177,20 @@ jobs:
       - name: Signing key
         env:
           KEYSTORE_BASE64: ${{ secrets.PROCRAFT_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.PROCRAFT_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.PROCRAFT_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.PROCRAFT_KEY_PASSWORD }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            printf '%s' "$KEYSTORE_BASE64" | base64 -d >"$RUNNER_TEMP/release.p12"
-            echo "PROCRAFT_KEYSTORE=$RUNNER_TEMP/release.p12" >>"$GITHUB_ENV"
-          else
-            echo "::warning::No PROCRAFT_KEYSTORE_BASE64 secret: signed with the runner's debug key; a later build may need a reinstall"
-          fi
+          # Fail closed: a debug-signed APK cannot install over the fixed-key builds, so
+          # publishing one as the latest update would strand users on a package they cannot use.
+          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing signing secret for $name; refusing to build a debug-signed APK"
+              exit 1
+            fi
+          done
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d >"$RUNNER_TEMP/release.p12"
+          echo "PROCRAFT_KEYSTORE=$RUNNER_TEMP/release.p12" >>"$GITHUB_ENV"
 
       - uses: gradle/actions/setup-gradle@v4
 
@@ -198,6 +216,14 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           sha="$(sha256sum dist/*.apk | awk '{print $1}')"
+          # Never let an older queued run become the latest release over a newer one.
+          latest_tag="$(gh release view --json tagName --jq .tagName 2>/dev/null || true)"
+          latest_run="${latest_tag##*-}"
+          case "$latest_run" in ''|*[!0-9]*) latest_run=0 ;; esac
+          if [ "$latest_run" -ge "$GITHUB_RUN_NUMBER" ]; then
+            echo "::error::Latest release $latest_tag is from run $latest_run, not older than this run $GITHUB_RUN_NUMBER; refusing to publish over it"
+            exit 1
+          fi
           gh release create "${{ steps.v.outputs.tag }}" dist/*.apk \
             --title "ProCraft Theme ${{ steps.v.outputs.version }} (upstream ${{ steps.v.outputs.upstream }})" \
             --notes "Theme-modded ProCraft: Soft Blossom (rose), Bluebell (blue), Matcha (green) and Peach Oolong (peach), switchable in Actions › Prefs › Theme, each dark and light. Built from main at $(git rev-parse --short HEAD). APK SHA-256: $sha" \
