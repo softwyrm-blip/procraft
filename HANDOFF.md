@@ -215,4 +215,4 @@
    - 旧数据迁移（`CanvasViewModel.migrateFavoriteBrushes`，库加载后）：核心收藏为空且旧 `brush_favorites` 非空时，按原顺序把有效位置导入当前库，先 `keepBrushChoices` 落盘成功才置 `brush_favorites_migrated` 标记（失败下次重试；置标记后永不重复导入，用户取消全部收藏也不会复活）；旧字符串保留作备份，不再读取。**两个无法挽回的 caveat**：(a) 旧键若已因之前的移动指错，迁移保留的是「现在显示的收藏」，不是最初收藏的那支；(b) 若收藏是在另一个库里标的，会记到首次启动打开的库名下。**主人更新后请检查一遍收藏页。**
    - 测试：`brush_library.rs` 新增 `favorites` 测试模块（新建置顶、复制、删上方笔刷、删收藏本身不复活、移动组、删组、合并两个收藏只剩一条、choices 往返/旧格式加载/损坏条目过滤），随机健全性测试加入随机收藏/取消并断言位置有效、无重复。
    - 分工确认（主人 2026-12-20 决定）：仓库自带的每周一凌晨自动合并构建**保留作兜底**，Muse 每周一上午复查、处理冲突/失败并汇报；不要因为有了 Muse 就删掉仓库周检，也不要再加第三套定时。
-   - 笔压/笔刷引擎行为未改动；笔刷专名仍不翻译。另：`simplified_chinese.rs` 在 main 上已过不了 `cargo fmt --check`（与本轮无关的既有问题），本分支顺手用 cargo fmt 格式化了该文件（只改排版，不改译文），CI 的 Rust job 才能跑下去。
+   - 笔压/笔刷引擎行为未改动；笔刷专名仍不翻译。另：`simplified_chinese.rs` 在 main 上已过不了 `cargo fmt --check`（与本轮无关的既有问题），本分支顺手用 cargo fmt 格式化了该文件（只改排版，不改译文），CI 的 Rust job 才能跑下去。同样既有的：Android 单元测试里 6 个上游「实测颜色」断言（SideBarLookTest/ModesInkTest）与四主题色值不符、PaletteRenameTest 的源码正则与汉化标题不符，main 上 CI 本来就是红的；本分支把它们改成四主题×明暗都成立的关系断言（对比度/明暗顺序），PaletteRename 正则同步为「显示译名、编辑原名」。

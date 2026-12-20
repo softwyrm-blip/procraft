@@ -14,26 +14,29 @@ class ModesInkTest {
     @After
     fun dark() {
         Pc.light = false
+        Pc.theme = PcTheme.BLOSSOM
     }
 
     @Test
     fun aKindNotChosenShowsOnItsTrackInEitherLook() {
-        for (light in listOf(false, true)) {
-            Pc.light = light
-            // QuickShape's kinds and Layer / Pencil: the ones not chosen on the track itself
-            val idle = abs(grey(modesInk(chosen = false)) - grey(ModesFill))
-            assertTrue("light $light: $idle", idle >= 100f)
-            // the chosen one white on the blue
-            assertEquals(Color.White, modesInk(chosen = true))
+        // in every theme: the track is themed, so its measured grey moves with the theme, but a
+        // kind not chosen must still show on it, and the chosen one is white on the accent
+        for (theme in PcTheme.entries) {
+            Pc.theme = theme
+            for (light in listOf(false, true)) {
+                Pc.light = light
+                val idle = abs(grey(modesInk(chosen = false)) - grey(ModesFill))
+                assertTrue("$theme light $light: $idle", idle >= 100f)
+                assertEquals(Color.White, modesInk(chosen = true))
+            }
+            // the dark look's track is a mid grey with white kinds on it; the light look's is
+            // near the theme's paper, with dark kinds (white there showed nothing at all)
+            Pc.light = false
+            assertEquals(Color.White, modesInk(chosen = false))
+            assertTrue("$theme dark track ${grey(ModesFill)}", grey(ModesFill) in 100f..150f)
+            Pc.light = true
+            assertTrue("$theme light ink ${grey(modesInk(chosen = false))}", grey(modesInk(chosen = false)) < 100f)
+            assertTrue("$theme light track ${grey(ModesFill)}", grey(ModesFill) > 220f)
         }
-        // as measured: white on the dark look's #7b7b7b track; #3b3b3b on the light look's white
-        // one (white there, as it was, showed nothing at all)
-        Pc.light = false
-        assertEquals(Color.White, modesInk(chosen = false))
-        assertEquals(123f, grey(ModesFill), 0.5f)
-        Pc.light = true
-        assertEquals(59f, grey(modesInk(chosen = false)), 0.5f)
-        assertEquals(255f, grey(ModesFill), 0.5f)
-        assertEquals(0f, abs(grey(Color.White) - grey(ModesFill)), 0.5f)
     }
 }
