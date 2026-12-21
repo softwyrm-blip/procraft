@@ -3471,11 +3471,9 @@ impl CanvasSession {
     #[uniffi::constructor]
     pub fn new(width: u32, height: u32) -> Arc<CanvasSession> {
         let most = procraft_engine::document::canvas_edge_most();
-        CanvasSession::with_document(
-            Document::new(width.min(most), height.min(most)),
-            crate::tr(DEFAULT_NAME).to_owned(),
-            Vec::new(),
-        )
+        let mut doc = Document::new(width.min(most), height.min(most));
+        crate::layers::localize_initial_layer(&mut doc);
+        CanvasSession::with_document(doc, crate::tr(DEFAULT_NAME).to_owned(), Vec::new())
     }
 }
 

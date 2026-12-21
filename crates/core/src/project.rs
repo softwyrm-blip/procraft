@@ -1615,13 +1615,14 @@ impl CanvasSession {
     ) -> Arc<CanvasSession> {
         let most = procraft_engine::document::canvas_edge_most();
         let mut doc = Document::new(width.clamp(1, most), height.clamp(1, most));
+        crate::layers::localize_initial_layer(&mut doc);
         doc.dpi = dpi;
         if let [r, g, b] = background[..] {
             doc.background = [r, g, b];
         }
         doc.background_visible = background_visible;
         let name = if name.trim().is_empty() {
-            "Untitled Artwork".to_owned()
+            crate::tr(crate::DEFAULT_NAME).to_owned()
         } else {
             name.trim().chars().take(256).collect()
         };
@@ -1661,10 +1662,11 @@ impl CanvasSession {
         } else {
             (sw, sh)
         };
-        let doc = Document::new(w, h);
+        let mut doc = Document::new(w, h);
+        crate::layers::localize_initial_layer(&mut doc);
         let layer = doc.current();
         let name = if name.trim().is_empty() {
-            "Untitled Artwork".to_owned()
+            crate::tr(crate::DEFAULT_NAME).to_owned()
         } else {
             name.trim().chars().take(256).collect()
         };
@@ -3618,7 +3620,7 @@ pub fn import_pages(
         }
         layers.push(Layer {
             id,
-            name: format!("Page {n}"),
+            name: crate::trf("Page {0}", &[("0", &n)]),
             visible: true,
             opacity: 1.0,
             blend: BlendMode::Normal,
@@ -3643,8 +3645,11 @@ pub fn import_pages(
         doc.dpi = dpi.clamp(1.0, 9999.0);
     }
     doc.animation = Some(procraft_engine::animation::Animation { pages: true, ..Default::default() });
-    let name =
-        if name.trim().is_empty() { "Untitled Artwork".to_owned() } else { name.trim().chars().take(256).collect() };
+    let name = if name.trim().is_empty() {
+        crate::tr(crate::DEFAULT_NAME).to_owned()
+    } else {
+        name.trim().chars().take(256).collect()
+    };
     // the first page is the gallery's thumbnail until the artwork is opened
     let first = pixels.first().map(|(_, p)| thumbnail(p, w, h, THUMBNAIL_SIDE));
     // the folder isn't an artwork until it is whole (taken away if the app stops meanwhile)
@@ -3817,7 +3822,7 @@ fn write_psd_artwork<S: procraft_engine::psd::Source + ?Sized>(
         log::error!("an imported PSD's thumbnail: {e}");
     }
     // the document last, its layers the files just written
-    let name = if name.trim().is_empty() { "Untitled Artwork".to_owned() } else { name };
+    let name = if name.trim().is_empty() { crate::tr(crate::DEFAULT_NAME).to_owned() } else { name };
     let session = CanvasSession::with_document(art.document.clone(), name, Vec::new());
     session.shared.lock().pending_pixels = files;
     session.save(dir.to_string_lossy().into_owned())

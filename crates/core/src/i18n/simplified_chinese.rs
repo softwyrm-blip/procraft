@@ -803,6 +803,7 @@ pub(super) const MESSAGES: &super::Messages = &[
     ("Later", "稍后"),
     ("Layer", "图层"),
     ("Layer Actions", "图层操作"),
+    ("Layer Mask", "图层蒙版"),
     ("Layer Select", "选择图层"),
     ("Layer cleared", "已清空图层"),
     ("Layer copied", "已复制图层"),
@@ -939,6 +940,7 @@ pub(super) const MESSAGES: &super::Messages = &[
     ("New from file", "从文件新建调色板"),
     ("New from photos", "从照片新建调色板"),
     ("New gradient", "新建渐变"),
+    ("New group", "新建组"),
     ("New layer", "新建图层"),
     ("New palette", "新建调色板"),
     ("New palette from a file", "从文件新建调色板"),
@@ -1039,6 +1041,7 @@ pub(super) const MESSAGES: &super::Messages = &[
     ("Pack too big for {0}", "笔刷包超出 {0} 的大小限制"),
     ("Page Assist", "页面辅助"),
     ("Page options", "页面选项"),
+    ("Page {0}", "第 {0} 页"),
     ("Paint", "绘画"),
     (
         "Paint moved past the canvas's edge stays with its layer, to bring back later. Off, it is cut off.",

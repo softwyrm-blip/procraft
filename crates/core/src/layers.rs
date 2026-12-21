@@ -7,6 +7,72 @@ use crate::CanvasSession;
 
 pub(crate) const BLEND_MODE_STEP: &str = crate::message!("blend mode");
 
+/// A name the app itself gives a layer, group, mask, frame or page, as the engine writes it in
+/// English before the session localizes it. A name a person chose that merely looks like one of
+/// these is shown the same way in the panel, but is never rewritten unless it is newly made.
+#[derive(Debug, PartialEq, Eq)]
+enum DefaultLayerName<'a> {
+    Plain(&'a str),
+    Numbered(&'a str, &'a str),
+}
+
+fn default_layer_name(name: &str) -> Option<DefaultLayerName<'_>> {
+    match name {
+        "Layer" | "New group" | "Layer Mask" => Some(DefaultLayerName::Plain(name)), // i18n: literal
+        _ => {
+            let (kind, number) = name.split_once(' ')?;
+            if !matches!(kind, "Layer" | "Frame" | "Page") // i18n: literal
+                || number.is_empty()
+                || number.starts_with('0')
+                || !number.bytes().all(|b| b.is_ascii_digit())
+            {
+                return None;
+            }
+            Some(DefaultLayerName::Numbered(kind, number))
+        }
+    }
+}
+
+/// A layer's name as the panel shows it: the app's own default names in the app's language, and
+/// every other name exactly as it was given. This also covers artworks made before default names
+/// were localized when they were created.
+pub(crate) fn shown_layer_name(name: &str) -> String {
+    match default_layer_name(name) {
+        Some(DefaultLayerName::Plain("Layer")) => crate::tr("Layer").to_owned(), // i18n: literal
+        Some(DefaultLayerName::Plain("New group")) => crate::tr("New group").to_owned(), // i18n: literal
+        Some(DefaultLayerName::Plain("Layer Mask")) => crate::tr("Layer Mask").to_owned(), // i18n: literal
+        Some(DefaultLayerName::Numbered("Layer", number)) => crate::trf("Layer {0}", &[("0", &number)]), // i18n: literal
+        Some(DefaultLayerName::Numbered("Frame", number)) => crate::trf("Frame {0}", &[("0", &number)]), // i18n: literal
+        Some(DefaultLayerName::Numbered("Page", number)) => crate::trf("Page {0}", &[("0", &number)]), // i18n: literal
+        _ => name.to_owned(),
+    }
+}
+
+/// The first layer of a new artwork, named in the app's language.
+pub(crate) fn localize_initial_layer(doc: &mut Document) {
+    let id = doc.current();
+    let name = shown_layer_name("Layer 1");
+    doc.rename(id, &name);
+}
+
+/// Default names on layers a change has just made, put into the app's language in the document
+/// itself (so exports carry them too). Layers that were already there keep their names, even if
+/// they happen to look like defaults.
+fn localize_new_default_layer_names(before: &Document, doc: &mut Document) {
+    let renamed: Vec<_> = doc
+        .layers()
+        .iter()
+        .filter(|l| before.layer(l.id).is_none())
+        .filter_map(|l| {
+            let shown = shown_layer_name(&l.name);
+            (shown != l.name).then_some((l.id, shown))
+        })
+        .collect();
+    for (id, name) in renamed {
+        doc.rename(id, &name);
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct LayerInfo {
     pub id: u64,
@@ -582,7 +648,7 @@ impl CanvasSession {
             .rev()
             .map(|l| LayerInfo {
                 id: l.id.0,
-                name: l.name.clone(),
+                name: shown_layer_name(&l.name),
                 visible: l.visible,
                 opacity: l.opacity,
                 blend: l.blend.id(),
@@ -666,7 +732,8 @@ impl CanvasSession {
             d.set_current(frame);
             let id = d.add_layer();
             let n = procraft_engine::animation::frames(d).len();
-            d.rename(id, &format!("{} {n}", if pages { "Page" } else { "Frame" }));
+            let name = if pages { crate::trf("Page {0}", &[("0", &n)]) } else { crate::trf("Frame {0}", &[("0", &n)]) };
+            d.rename(id, &name);
             Some(id.0)
         })
         .unwrap_or(0)
@@ -1671,6 +1738,7 @@ impl CanvasSession {
         st.settle();
         let before = st.doc.clone();
         let out = f(&mut st.doc)?;
+        localize_new_default_layer_names(&before, &mut st.doc);
         note_change(name, moved, &before, &st.doc);
         if let Some(canvas) = st.canvas.as_mut() {
             canvas.name_next_step(name);
@@ -1980,7 +2048,9 @@ impl crate::State {
 #[cfg(test)]
 mod tests {
     use super::RowDrop::{Above, Below, Bottom, Onto, Stays};
-    use super::{DropRow, LayerType, ShownRow, layer_row_opens, only_chosen, place_drop};
+    use super::{
+        DefaultLayerName, DropRow, LayerType, ShownRow, default_layer_name, layer_row_opens, only_chosen, place_drop,
+    };
     use crate::CanvasSession;
     use procraft_engine::document::Document;
 
@@ -2004,6 +2074,21 @@ mod tests {
         let mut added = before.clone();
         added.add_layer();
         assert!(!only_chosen(&before, &added), "one added (and chosen)");
+    }
+
+    /// Only the exact names the app gives new layers are localized in the panel; a person's own
+    /// names that merely contain those words are left alone.
+    #[test]
+    fn only_default_layer_names_are_localized() {
+        for name in ["Layer", "New group", "Layer Mask"] {
+            assert_eq!(default_layer_name(name), Some(DefaultLayerName::Plain(name)), "{name}");
+        }
+        for (name, kind, number) in [("Layer 2", "Layer", "2"), ("Frame 12", "Frame", "12"), ("Page 3", "Page", "3")] {
+            assert_eq!(default_layer_name(name), Some(DefaultLayerName::Numbered(kind, number)), "{name}");
+        }
+        for name in ["Layer 0", "Layer 01", "Layer two", "My Layer 2", "Layer 2 copy", "New Group", "图层 2"] {
+            assert_eq!(default_layer_name(name), None, "{name}");
+        }
     }
 
     /// As measured on the iPad, slow swipes across a shut row: 21.5 points or more opened it all,

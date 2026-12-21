@@ -247,3 +247,10 @@
    - **删除 `PcTheme.MINT`（薄荷苏打）**：主人反馈后整体移除——`Theme.kt` 枚举项与全部 `when` 分支；`ThemeMotif.kt` 的正圆气泡滑块、汽水泡沫晕染、`bubblePair()` 收藏图标及分支；`ActionsPanel.kt` 的 `themeName` / `themeSwatches`；zh 词条 `("Mint Soda","薄荷苏打")`；`theme_contrast.py` 的 THEMES；workflow 三处文案。
    - `PcTheme.of(key)` 回退规则：`"caramel"` → `PEACH`，`"mint"` → `MATCHA`（旧设备上正选着已删主题的落到最接近的现有主题），其余未知键 → `BLOSSOM`。
    - 现为 **六主题**：奶油玫瑰 / 铃兰蓝 / 抹茶奶绿 / 蜜桃乌龙 / 香芋奶盖 / 彩虹雪酪；`theme_contrast.py` **138 checks · 0 failed · 0 warnings**，`check_i18n --catalog --complete` zh-Hans 0 缺失；概念稿 `procraft-concept-rainbow.html` 在工作区根目录。
+
+24. **默认图层名汉化补漏（2026-12-21 下午，Muse；主人截图抓到图层面板仍显示 `Layer 1` / `Layer 2`）**
+   - 原因：第 5 节当年只把删除整组后补上的空图层改成 `trf("Layer {0}")`，普通新建图层和新作品第一层仍由语言无关的 engine 写英文 `Layer N`；同类默认名还有 `New group`、`Layer Mask`、`Frame N`、`Page N`。
+   - `crates/core/src/layers.rs` 新增默认名识别与 `shown_layer_name()`：只认精确的 `Layer`、`New group`、`Layer Mask`、`Layer N`、`Frame N`、`Page N`（N 为无前导零的正整数），图层面板显示时走当前语言；用户自己起的、只是包含这些词的名字（如 `My Layer 2`、`Layer 2 copy`）不改。旧作品里已存的英文默认名因此也会在面板里显示中文，不需要迁移数据；点重命名并确认后会把中文名写回文档。
+   - 新建时也直接存中文：`CanvasSession::change` 在每次文档变更后，把本次新出现的默认名图层/组/蒙版改成当前语言（已有图层不重写）；新作品/自定义画布/图片建画布的第一层、添加帧/页、补间帧、导入 PDF 页分别在创建处本地化。顺手把 `project.rs` 里几处空名兜底的英文 `Untitled Artwork` 改为 `tr(DEFAULT_NAME)`。
+   - zh-Hans 新增词条：`Layer Mask` → `图层蒙版`、`New group` → `新建组`、`Page {0}` → `第 {0} 页`（`Layer {0}`、`Frame {0}` 原已有）。其他语言目录暂缺这三条时回退英文，与主题名等 fork 专有文案现状一致。
+   - 新增 Rust 单元测试 `only_default_layer_names_are_localized`，覆盖默认名识别与用户自命名不误伤。验证：`cargo fmt --check` 通过；定向 Rust 测试 `only_default_layer_names_are_localized` 通过（本机内存有限，需 `CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0 CARGO_PROFILE_TEST_DEBUG=0` 低内存参数，否则编译 `procraft-core` 测试会被 OOM 杀掉）；`python3 tools/check_i18n.py --base HEAD --check-existing` 通过；`check_i18n.py --catalog --complete` 中 zh-Hans 无 missing/unknown（完整检查仍因其他语言缺 fork 专有文案而非零退出，非本次引入）。
