@@ -13,8 +13,8 @@
 - 自动构建：`.github/workflows/theme-apk.yml`（Actions 页 → Theme APK）
 - 安装包文件名：`procraft-theme-<版本>-arm64.apk`，约 318 MB，仅安卓 arm64
 - 改版版本号规则：上游 `X.Y.Z-xxx` → 改版 `X.Y.Z-theme.<rev>`，rev 取 `(运行号-1) % 98 + 1`，versionCode 随 rev 增大
-- **最新发布**：见文末最新一节（截至 2026-12-20 晚为 `theme-0.0.9-theme.27-27`，`update.json` 已指向 27；含四主题、汉化、内置更新、笔刷收藏、对比度自检、取色面板紧凑化、色环居中与收藏页记忆修复等）
-- 主题对比度自检：`python tools/theme_contrast.py`（92 项，0 failed 才算过；改 `Theme.kt` 颜色后务必先跑它）
+- **最新发布**：见文末最新一节（截至 2026-12-21 上午为 `theme-0.0.9-theme.30-30`，`update.json` 已指向 30；含七主题、汉化、内置更新、笔刷收藏、对比度自检、取色面板紧凑化、色环居中与收藏页记忆修复等）
+- 主题对比度自检：`python tools/theme_contrast.py`（七主题共 161 项，0 failed 才算过；改 `Theme.kt` 颜色后务必先跑它）
 - 上游文档：`README.md`、`docs/plugins.md`、`docs/icons/STYLE_GUIDE.md`；翻译检查工具 `python tools/check_i18n.py --catalog --complete`
 
 ## 1. 现在有哪些改动（按提交顺序）
@@ -216,3 +216,17 @@
    - 测试：`brush_library.rs` 新增 `favorites` 测试模块（新建置顶、复制、删上方笔刷、删收藏本身不复活、移动组、删组、合并两个收藏只剩一条、choices 往返/旧格式加载/损坏条目过滤），随机健全性测试加入随机收藏/取消并断言位置有效、无重复。
    - 分工确认（主人 2026-12-20 决定）：仓库自带的每周一凌晨自动合并构建**保留作兜底**，Muse 每周一上午复查、处理冲突/失败并汇报；不要因为有了 Muse 就删掉仓库周检，也不要再加第三套定时。
    - 笔压/笔刷引擎行为未改动；笔刷专名仍不翻译。另：`simplified_chinese.rs` 在 main 上已过不了 `cargo fmt --check`（与本轮无关的既有问题），本分支顺手用 cargo fmt 格式化了该文件（只改排版，不改译文），CI 的 Rust job 才能跑下去。同样既有的：Android 单元测试里 6 个上游「实测颜色」断言（SideBarLookTest/ModesInkTest）与四主题色值不符、PaletteRenameTest 的源码正则与汉化标题不符，main 上 CI 本来就是红的；本分支把它们改成四主题×明暗都成立的关系断言（对比度/明暗顺序），PaletteRename 正则同步为「显示译名、编辑原名」。
+
+21. **三个新皮肤：香芋奶盖 / 海盐焦糖 / 薄荷苏打（2026-12-21 上午，WorkBuddy，主人批准「都加上」）**
+   - 背景：主人看了 `procraft-concept-skin5.html` 三套候选概念稿后决定三套全加；仓库先 `git fetch` 同步到 `6fa93e2`（theme.29，Muse 的第 16–20 节改动之上）再动手，未触碰 Muse 改过的文件（`ThemeMotif.kt`/`Chrome.kt`/`theme_contrast.py` 与 theme.24 时一致）。
+   - `Theme.kt`：`PcTheme` 新增 `TARO("taro")`、`CARAMEL("caramel")`、`MINT("mint")`（`PcTheme.of(key)` 自动兼容旧键；旧 `theme` 值不受影响）。每套的 token（深/浅）：
+     - TARO 香芋奶盖：ramp 深 `#1B1524 → #F1EAF6` / 浅 `#40334A → #F7EEF8`；强调色 深 `#A284D3` / 浅 `#7A5AA8`；SelectedRow 深 `#4E3B70` / 浅 `#C3A8E6`；PickedRow 深 `#3E2F5C` / 浅 `#D3BDEB`；SelectedRowInk 深 `#EADCFA` / 浅 `#2E1F52`；BarGlyph 深 `#A48CC4` / 浅 `#8A6FA8`；ColorRing 深 `#B79AE0` / 浅 `#9B7CC4`；浅 Bar `0xE6EFE6F8`、SideBar `0xF0EFE4F8`、Track `0xF2DCCFEE`、Edge `0x3340334A`；圆角 侧栏 24 / 滑杆 16 / 工具底托 15。
+     - CARAMEL 海盐焦糖：ramp 深 `#201813 → #F5EDE3` / 浅 `#45362C → #F8EFE5`；强调色 深 `#C88244` / 浅 `#A9662F`；SelectedRow 深 `#6B4526` / 浅 `#E0A876`；PickedRow 深 `#58381F` / 浅 `#E8C09A`；Ink 深 `#FFE3C7` / 浅 `#4A2A10`；BarGlyph 深 `#C2A382` / 浅 `#9A7A5C`；ColorRing 深 `#D9A26A` / 浅 `#C08B58`；浅 Bar `0xE6F2E7DA`、SideBar `0xF0F2E7DA`、Track `0xF2E6CDB2`、Edge `0x3345362C`；圆角 21 / 12 / 12。
+     - MINT 薄荷苏打：ramp 深 `#14201E → #EAF6F3` / 浅 `#2F4440 → #EEF7F4`；强调色 深 `#3F9E8D` / 浅 `#2E8C7C`；SelectedRow 深 `#2C5A52` / 浅 `#86C9BA`；PickedRow 深 `#234A43` / 浅 `#9BD3C6`；Ink 深 `#D6F3EC` / 浅 `#123A33`；BarGlyph 深 `#86B3AA` / 浅 `#56897F`；ColorRing 深 `#6FC7B4` / 浅 `#4FA895`；浅 Bar `0xE6DCF2EE`、SideBar `0xF0DFF4F0`、Track `0xF2C6E8DF`、Edge `0x332F4440`；圆角 25 / 18 / 17。
+   - `ThemeMotif.kt`：`themeThumbPath` 新增 TARO 扁圆芋圆（宽 0.94×高 0.84）、CARAMEL 圆角方糖（圆角 0.28h）、MINT 正圆气泡（半径 0.48h）；`themeSliderWash` 新增 TARO 底部紫奶盖晕染、CARAMEL 顶部奶泡+底部焦糖、MINT 顶部汽水泡沫+底部薄荷；`ThemeFavoritesIcon` 新增 `taro()`（椭圆芋头+斜芽）、`caramel()`（两颗叠放方糖）、`bubblePair()`（大泡带高光+小泡）。
+   - `ActionsPanel.kt`：`themeName` / `themeSwatches` 补三套（TARO 三色 `#A284D3/#C3A8E6/#EFE4F8`、CARAMEL `#C88244/#E0A876/#F2E7DA`、MINT `#3F9E8D/#86C9BA/#DFF4F0`）；`ChoiceMenu` 的 Column 加 `heightIn(max = 420.dp).kineticVerticalScroll(rememberScrollState())`，七行（7×40+16=296dp）正常不滚动，矮屏手机可滑到最后一项。
+   - `crates/core/src/i18n/simplified_chinese.rs`：新增 `("Mint Soda","薄荷苏打")`、`("Sea Salt Caramel","海盐焦糖")`、`("Taro Milk","香芋奶盖")`（按字母序插入，保持 cargo fmt 风格）。
+   - `tools/theme_contrast.py`：`THEMES` 加 `TARO/CARAMEL/MINT`；配色按脚本反复调过，当前 **161 checks · 0 failed · 0 warnings**（三套浅色选中行都加深到与普通行 ratio ≥1.35，深色强调色压到白字对比 ≥3.0，MINT 浅色 BarGlyph 加深到 `#56897F`）。`SideBarLookTest`/`ModesInkTest` 会遍历 `PcTheme.entries`，新主题同样满足（红通道 rim/edge/notch、亮暗 glyph 关系、ModesFill 灰阶范围）。
+   - `.github/workflows/theme-apk.yml`：头部注释、Release notes、`update.json` 的 notes 都补上三套新主题中文名。
+   - 概念稿 `procraft-concept-skin5.html` 在工作区根目录（未进仓库）。
+   - 验证：`python tools/theme_contrast.py` 161 项 0 failed；`python tools/check_i18n.py --catalog --complete` zh-Hans 0 缺失；Kotlin/工作流靠本次 CI 构建验证（Release 见 Actions）。

@@ -1,4 +1,4 @@
-# Builds a theme-modded ProCraft APK: Soft Blossom, Bluebell, Matcha and Peach Oolong, switchable
+# Builds a theme-modded ProCraft APK: Soft Blossom, Bluebell, Matcha, Peach Oolong, Taro Milk, Sea Salt Caramel and Mint Soda, switchable
 # in Actions › Prefs › Theme, each in dark and light.
 #
 # - Manual run: Actions › Theme APK › Run workflow. Always builds and publishes a release.
@@ -226,7 +226,7 @@ jobs:
           fi
           gh release create "${{ steps.v.outputs.tag }}" dist/*.apk \
             --title "ProCraft Theme ${{ steps.v.outputs.version }} (upstream ${{ steps.v.outputs.upstream }})" \
-            --notes "Theme-modded ProCraft: Soft Blossom (rose), Bluebell (blue), Matcha (green) and Peach Oolong (peach), switchable in Actions › Prefs › Theme, each dark and light. Built from main at $(git rev-parse --short HEAD). APK SHA-256: $sha" \
+            --notes "Theme-modded ProCraft: Soft Blossom (rose), Bluebell (blue), Matcha (green), Peach Oolong (peach), Taro Milk (taro), Sea Salt Caramel (caramel) and Mint Soda (mint), switchable in Actions › Prefs › Theme, each dark and light. Built from main at $(git rev-parse --short HEAD). APK SHA-256: $sha" \
             --latest
           # update.json: what the app's update check falls back to through the jsDelivr CDN when
           # api.github.com is slow or blocked (no rate limits there either)
@@ -238,7 +238,7 @@ jobs:
               "tag": tag,
               "apkUrl": f"https://github.com/softwyrm-blip/procraft/releases/download/{tag}/procraft-theme-{v}-arm64.apk",
               "sha256": sha,
-              "notes": "主题改版：奶油玫瑰 / 铃兰蓝 / 抹茶奶绿 / 蜜桃乌龙，可在 扳手 › 偏好设置 › 主题 切换。",
+              "notes": "主题改版：奶油玫瑰 / 铃兰蓝 / 抹茶奶绿 / 蜜桃乌龙 / 香芋奶盖 / 海盐焦糖 / 薄荷苏打，可在 扳手 › 偏好设置 › 主题 切换。",
           }
           open("update.json", "w", encoding="utf-8").write(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
           PY

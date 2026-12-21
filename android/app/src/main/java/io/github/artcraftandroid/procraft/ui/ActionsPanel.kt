@@ -114,6 +114,9 @@ private fun themeName(theme: PcTheme): String = when (theme) {
     PcTheme.BLUEBELL -> tr("Bluebell")
     PcTheme.MATCHA -> tr("Matcha")
     PcTheme.PEACH -> tr("Peach Oolong")
+    PcTheme.TARO -> tr("Taro Milk")
+    PcTheme.CARAMEL -> tr("Sea Salt Caramel")
+    PcTheme.MINT -> tr("Mint Soda")
 }
 
 /** Three representative colours of [theme], shown as dots in the Theme menu. */
@@ -122,6 +125,9 @@ private fun themeSwatches(theme: PcTheme): List<Color> = when (theme) {
     PcTheme.BLUEBELL -> listOf(Color(0xFF7FA8DC), Color(0xFFA9B8EE), Color(0xFFDCEBF9))
     PcTheme.MATCHA -> listOf(Color(0xFF7FAE86), Color(0xFFA9C99B), Color(0xFFDDEBD6))
     PcTheme.PEACH -> listOf(Color(0xFFE39A72), Color(0xFFF2C9A9), Color(0xFFF8E0D2))
+    PcTheme.TARO -> listOf(Color(0xFFA284D3), Color(0xFFC3A8E6), Color(0xFFEFE4F8))
+    PcTheme.CARAMEL -> listOf(Color(0xFFC88244), Color(0xFFE0A876), Color(0xFFF2E7DA))
+    PcTheme.MINT -> listOf(Color(0xFF3F9E8D), Color(0xFF86C9BA), Color(0xFFDFF4F0))
 }
 
 /** A switch row; [fixed] is a setting shown as it is, its name not dimmed. */
@@ -824,7 +830,10 @@ private fun ChoiceMenu(look: Modifier, choices: List<String>, chosen: Int, offse
         properties = androidx.compose.ui.window.PopupProperties(focusable = true),
     ) {
         val shape = RoundedCornerShape(26.dp)
-        Column(look.width(254.dp).clip(shape).background(Pc.MenuFill).border(1.dp, ChoiceMenuRim, shape).padding(vertical = 8.dp)) {
+        Column(
+            look.width(254.dp).heightIn(max = 420.dp).clip(shape).background(Pc.MenuFill).border(1.dp, ChoiceMenuRim, shape)
+                .kineticVerticalScroll(rememberScrollState()).padding(vertical = 8.dp),
+        ) {
             choices.forEachIndexed { i, label ->
                 Row(
                     Modifier.fillMaxWidth().height(40.dp).clickable { onPick(i) }.padding(start = 20.dp, end = 19.dp),
