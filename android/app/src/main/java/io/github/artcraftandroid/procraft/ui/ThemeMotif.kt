@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -51,6 +52,16 @@ private fun DrawScope.leaf(c: Offset, r: Float, ink: Color, left: Boolean) {
 }
 
 
+/** The muted rainbow's six bands (rose, apricot, butter, sage, sky, lilac): low in saturation, so they read as sorbet, not a flag. */
+internal val RainbowBands: List<Color> = listOf(
+    Color(0xFFE8A7B4),
+    Color(0xFFF0BE9B),
+    Color(0xFFEBD79B),
+    Color(0xFFB5D4B0),
+    Color(0xFFA6C8E4),
+    Color(0xFFB9AEE0),
+)
+
 /** The shape of a side-bar slider's thumb for the theme showing, inside [rect] (the plain pill's box). */
 internal fun themeThumbPath(rect: Rect): Path {
     val path = Path()
@@ -82,10 +93,10 @@ internal fun themeThumbPath(rect: Rect): Path {
             val w = rect.width * 0.94f
             path.addOval(Rect(rect.center.x - w / 2f, midY - h / 2f, rect.center.x + w / 2f, midY + h / 2f))
         }
-        PcTheme.MINT -> {
-            // a soda bubble: a clean round bead
-            val r = rect.height * 0.48f
-            path.addOval(Rect(rect.center.x - r, midY - r, rect.center.x + r, midY + r))
+        PcTheme.RAINBOW -> {
+            // a squashed sorbet bead: wide and soft
+            val h = rect.height * 0.80f
+            path.addOval(Rect(rect.left, midY - h / 2f, rect.right, midY + h / 2f))
         }
     }
     return path
@@ -132,16 +143,39 @@ internal fun DrawScope.themeSliderWash(path: Path) {
             startY = 0f,
             endY = h,
         )
-        PcTheme.MINT -> Brush.verticalGradient(
-            0f to Color.White.copy(alpha = 0.46f),
-            0.40f to Color.White.copy(alpha = 0.14f),
-            0.56f to Color.Transparent,
-            1f to Pc.Accent.copy(alpha = 0.30f),
+        // the signature: the track itself is a soft column of the six muted bands, rose at the top to lilac at the foot
+        PcTheme.RAINBOW -> Brush.verticalGradient(
+            colors = RainbowBands.map { it.copy(alpha = if (Pc.light) 0.56f else 0.48f) },
             startY = 0f,
             endY = h,
         )
     }
     drawPath(path, brush)
+}
+
+/** Rainbow Sorbet's thumb rim: the six bands swept round the bead; other themes keep the plain accent rim (null). */
+internal fun themeThumbRimBrush(rect: Rect): Brush? = when (Pc.theme) {
+    PcTheme.RAINBOW -> Brush.sweepGradient(colors = RainbowBands + RainbowBands.first(), center = rect.center)
+    else -> null
+}
+
+/** Rainbow Sorbet's pill behind the selected tool: a horizontal wash of the bands at [alpha]; other themes use [Pc.ToolPill] (null). */
+internal fun themeToolPillBrush(alpha: Float): Brush? = when (Pc.theme) {
+    PcTheme.RAINBOW -> Brush.horizontalGradient(colors = RainbowBands.map { it.copy(alpha = alpha) })
+    else -> null
+}
+
+/** Rainbow Sorbet's 2dp hairline of the bands along the foot of the top bar; nothing on the other themes. */
+internal fun Modifier.themeBarHairline(): Modifier = drawBehind {
+    if (Pc.theme == PcTheme.RAINBOW) {
+        val line = 2.dp.toPx()
+        val alpha = if (Pc.light) 0.55f else 0.5f
+        drawRect(
+            brush = Brush.horizontalGradient(RainbowBands.map { it.copy(alpha = alpha) }, startX = 0f, endX = size.width),
+            topLeft = Offset(0f, size.height - line),
+            size = Size(size.width, line),
+        )
+    }
 }
 
 /** A little peach: a round fruit with a leaf on top. */
@@ -168,14 +202,26 @@ private fun DrawScope.taro(c: Offset, r: Float, ink: Color) {
     }
 }
 
-/** Two soda bubbles, one big with a glint, one small. */
-private fun DrawScope.bubblePair(c: Offset, r: Float, ink: Color) {
-    drawCircle(ink, radius = r * 0.62f, center = Offset(c.x - r * 0.18f, c.y + r * 0.16f))
-    drawCircle(ink.copy(alpha = ink.alpha * 0.65f), radius = r * 0.3f, center = Offset(c.x + r * 0.58f, c.y - r * 0.46f))
-    drawCircle(ink.copy(alpha = 0.55f), radius = r * 0.14f, center = Offset(c.x - r * 0.38f, c.y - r * 0.02f))
+/** Three nested arcs (rose, apricot, sky): a little rainbow. */
+private fun DrawScope.rainbowArc(c: Offset, r: Float) {
+    val bands = listOf(RainbowBands[0], RainbowBands[1], RainbowBands[4])
+    val width = r * 0.32f
+    for ((i, band) in bands.withIndex()) {
+        val radius = r * (0.98f - i * 0.36f)
+        val centreY = c.y + r * 0.42f
+        drawArc(
+            color = band,
+            startAngle = 180f,
+            sweepAngle = 180f,
+            useCenter = false,
+            topLeft = Offset(c.x - radius, centreY - radius),
+            size = Size(radius * 2f, radius * 2f),
+            style = Stroke(width = width, cap = StrokeCap.Round),
+        )
+    }
 }
 
-/** The brush library's Favourites row mark, drawn in the current theme's motif (blossom, sparkle, leaf, peach, taro or bubbles). */
+/** The brush library's Favourites row mark, drawn in the current theme's motif (blossom, sparkle, leaf, peach, taro or a rainbow). */
 @Composable
 internal fun ThemeFavoritesIcon(tint: Color, modifier: Modifier = Modifier, size: Dp = 23.dp) {
     Canvas(modifier.size(size)) {
@@ -187,7 +233,7 @@ internal fun ThemeFavoritesIcon(tint: Color, modifier: Modifier = Modifier, size
             PcTheme.MATCHA -> leaf(c, r, tint, left = true)
             PcTheme.PEACH -> peach(c, r, tint)
             PcTheme.TARO -> taro(c, r, tint)
-            PcTheme.MINT -> bubblePair(c, r, tint)
+            PcTheme.RAINBOW -> rainbowArc(c, r)
         }
     }
 }

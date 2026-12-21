@@ -17,7 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 THEME_KT = ROOT / "android/app/src/main/java/io/github/artcraftandroid/procraft/ui/Theme.kt"
 
-THEMES = ["BLOSSOM", "BLUEBELL", "MATCHA", "PEACH", "TARO", "MINT"]
+THEMES = ["BLOSSOM", "BLUEBELL", "MATCHA", "PEACH", "TARO", "RAINBOW"]
 
 
 def rgb(hexval):

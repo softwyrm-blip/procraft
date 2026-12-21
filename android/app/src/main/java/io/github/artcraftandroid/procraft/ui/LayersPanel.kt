@@ -180,12 +180,16 @@ private val PickReach = 72.dp
 /** A short accent bar on the left of a selected layer row, so the current layer is unmistakable. */
 private fun Modifier.selectionMark(current: Boolean): Modifier = drawBehind {
     if (current) {
-        drawRoundRect(
-            color = Pc.Accent,
-            topLeft = Offset(2.dp.toPx(), size.height * 0.24f),
-            size = Size(4.dp.toPx(), size.height * 0.52f),
-            cornerRadius = CornerRadius(2.dp.toPx()),
-        )
+        val top = Offset(2.dp.toPx(), size.height * 0.24f)
+        val bar = Size(4.dp.toPx(), size.height * 0.52f)
+        val corner = CornerRadius(2.dp.toPx())
+        val brush = Pc.SelectionMarkBrush
+        if (brush != null) {
+            // Rainbow Sorbet runs the bands down the bar; the rest show the accent
+            drawRoundRect(brush = brush, topLeft = top, size = bar, cornerRadius = corner)
+        } else {
+            drawRoundRect(color = Pc.Accent, topLeft = top, size = bar, cornerRadius = corner)
+        }
     }
 }
 

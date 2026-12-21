@@ -115,7 +115,7 @@ private fun themeName(theme: PcTheme): String = when (theme) {
     PcTheme.MATCHA -> tr("Matcha")
     PcTheme.PEACH -> tr("Peach Oolong")
     PcTheme.TARO -> tr("Taro Milk")
-    PcTheme.MINT -> tr("Mint Soda")
+    PcTheme.RAINBOW -> tr("Rainbow Sorbet")
 }
 
 /** Three representative colours of [theme], shown as dots in the Theme menu. */
@@ -125,7 +125,7 @@ private fun themeSwatches(theme: PcTheme): List<Color> = when (theme) {
     PcTheme.MATCHA -> listOf(Color(0xFF7FAE86), Color(0xFFA9C99B), Color(0xFFDDEBD6))
     PcTheme.PEACH -> listOf(Color(0xFFE39A72), Color(0xFFF2C9A9), Color(0xFFF8E0D2))
     PcTheme.TARO -> listOf(Color(0xFFA284D3), Color(0xFFC3A8E6), Color(0xFFEFE4F8))
-    PcTheme.MINT -> listOf(Color(0xFF3F9E8D), Color(0xFF86C9BA), Color(0xFFDFF4F0))
+    PcTheme.RAINBOW -> listOf(Color(0xFFE8A7B4), Color(0xFFA6C8E4), Color(0xFFB9AEE0))
 }
 
 /** A switch row; [fixed] is a setting shown as it is, its name not dimmed. */

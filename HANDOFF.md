@@ -13,7 +13,7 @@
 - 自动构建：`.github/workflows/theme-apk.yml`（Actions 页 → Theme APK）
 - 安装包文件名：`procraft-theme-<版本>-arm64.apk`，约 318 MB，仅安卓 arm64
 - 改版版本号规则：上游 `X.Y.Z-xxx` → 改版 `X.Y.Z-theme.<rev>`，rev 取 `(运行号-1) % 98 + 1`，versionCode 随 rev 增大
-- **最新发布**：见文末最新一节（截至 2026-12-21 中午为 `theme-0.0.9-theme.32-32`，`update.json` 已指向 32；含六主题、汉化、内置更新、笔刷收藏、对比度自检、取色面板紧凑化、色环居中与收藏页记忆修复等）
+- **最新发布**：见文末最新一节（截至 2026-12-21 下午为 `theme-0.0.9-theme.33-33`，`update.json` 已指向 33；含六主题：奶油玫瑰 / 铃兰蓝 / 抹茶奶绿 / 蜜桃乌龙 / 香芋奶盖 / 彩虹雪酪，以及汉化、内置更新、笔刷收藏、对比度自检等）
 - 主题对比度自检：`python tools/theme_contrast.py`（六主题共 138 项，0 failed 才算过；改 `Theme.kt` 颜色后务必先跑它）
 - 上游文档：`README.md`、`docs/plugins.md`、`docs/icons/STYLE_GUIDE.md`；翻译检查工具 `python tools/check_i18n.py --catalog --complete`
 
@@ -235,3 +235,15 @@
    - 整体移除 `PcTheme.CARAMEL`：`Theme.kt` 的枚举项与全部 13 处 `when` 分支（ThemeAccent / ramp / SelectedRow / PickedRow / SelectedRowInk / Bar / BarGlyph / ColorRing / SideBar / SliderTrack / SliderEdge / 三个圆角）；`ThemeMotif.kt` 的方糖滑块、轨道晕染、`caramel()` 收藏图标与对应分支；`ActionsPanel.kt` 的 `themeName` / `themeSwatches` 分支；`simplified_chinese.rs` 的 `("Sea Salt Caramel","海盐焦糖")`；`tools/theme_contrast.py` 的 `THEMES`；`theme-apk.yml` 头部注释、Release notes、`update.json` notes 中的海盐焦糖。
    - `PcTheme.of(key)` 特意把旧键 `"caramel"` 回退到 `PEACH`：平板若正选着海盐焦糖，更新后会落到最接近的蜜桃乌龙，而不是默认的奶油玫瑰；其他未知键仍回退 BLOSSOM。
    - 现为 **六主题**：奶油玫瑰 / 铃兰蓝 / 抹茶奶绿 / 蜜桃乌龙 / 香芋奶盖 / 薄荷苏打；对比度脚本 **138 checks · 0 failed · 0 warnings**，`check_i18n --catalog --complete` zh-Hans 0 缺失；概念稿 `procraft-concept-skin5.html` 保留原样（历史概念）。
+
+23. **新增彩虹雪酪 + 删除薄荷苏打（2026-12-21 下午，主人：「彩虹奶酪」概念通过；薄荷苏打也一起删了）**
+   - **新增 `PcTheme.RAINBOW("rainbow")` Rainbow Sorbet · 彩虹雪酪**（低饱和奶油彩虹，第七套主题加进来、薄荷苏打删掉后现为六套）：
+     - `Theme.kt`：ramp 深 `#201C2B → #F3EEF5` / 浅 `#453F54 → #FBF5F2`；强调色（雾蓝紫）深 `#828DD0` / 浅 `#6F79B8`；SelectedRow 深 `#4A4480` / 浅 `#ABB9E6`；PickedRow 深 `#3F3A68` / 浅 `#C7D1F0`；SelectedRowInk 深 `#E6E4FF` / 浅 `#232C55`；BarGlyph 深 `#9B93B4` / 浅 `#857C9B`；ColorRing 深 `#A8AEDC` / 浅 `#8E96C8`；浅 Bar `0xE6F3ECEF`、SideBar `0xF0F3ECEF`、Track `0xF2E7DFEC`、Edge `0x33453F54`；圆角 侧栏 24 / 滑杆 17 / 工具底托 16。新增 `Pc.SelectionMarkBrush`（RAINBOW 时为竖向彩虹渐变，其余为 null 走 `Pc.Accent`）。
+     - `ThemeMotif.kt`：`RainbowBands` 六色（`#E8A7B4` 玫瑰奶、`#F0BE9B` 杏子、`#EBD79B` 奶黄、`#B5D4B0` 鼠尾草、`#A6C8E4` 雾蓝、`#B9AEE0` 香芋）；RAINBOW 滑块=扁圆雪酪珠（宽 1.0×高 0.80）；`themeSliderWash` RAINBOW=竖向六色彩虹（alpha 浅 0.56 / 深 0.48）；`themeThumbRimBrush(rect)`=RAINBOW 的 sweepGradient 彩虹细边（其他主题 null）；`themeToolPillBrush(alpha)`=RAINBOW 选中工具底托的横向彩虹渐变（其他主题 null）；`Modifier.themeBarHairline()`=RAINBOW 顶栏底部 2dp 彩虹发丝线；`ThemeFavoritesIcon` RAINBOW=`rainbowArc()` 三层彩虹弧（玫瑰/杏/雾蓝）。
+     - `Chrome.kt`：`BrushSlider` 滑块描边在 `themeThumbRimBrush` 非空时用渐变；`ToolButton` 选中底托在 `themeToolPillBrush` 非空时用渐变；`TopBar` 加 `.themeBarHairline()`。
+     - `LayersPanel.kt`：`selectionMark` 在 `Pc.SelectionMarkBrush` 非空时用渐变画选中行左侧竖条。
+     - `ActionsPanel.kt`：`themeName` → `tr("Rainbow Sorbet")`；`themeSwatches` → 玫瑰奶 / 雾蓝 / 香芋紫三颗。
+     - zh 词条 `("Rainbow Sorbet","彩虹雪酪")`；workflow 注释 / Release notes / update.json notes 加 Rainbow Sorbet (rainbow) / 彩虹雪酪。
+   - **删除 `PcTheme.MINT`（薄荷苏打）**：主人反馈后整体移除——`Theme.kt` 枚举项与全部 `when` 分支；`ThemeMotif.kt` 的正圆气泡滑块、汽水泡沫晕染、`bubblePair()` 收藏图标及分支；`ActionsPanel.kt` 的 `themeName` / `themeSwatches`；zh 词条 `("Mint Soda","薄荷苏打")`；`theme_contrast.py` 的 THEMES；workflow 三处文案。
+   - `PcTheme.of(key)` 回退规则：`"caramel"` → `PEACH`，`"mint"` → `MATCHA`（旧设备上正选着已删主题的落到最接近的现有主题），其余未知键 → `BLOSSOM`。
+   - 现为 **六主题**：奶油玫瑰 / 铃兰蓝 / 抹茶奶绿 / 蜜桃乌龙 / 香芋奶盖 / 彩虹雪酪；`theme_contrast.py` **138 checks · 0 failed · 0 warnings**，`check_i18n --catalog --complete` zh-Hans 0 缺失；概念稿 `procraft-concept-rainbow.html` 在工作区根目录。

@@ -142,7 +142,10 @@ private const val REPEAT_LOOK_MS = 16L
 @Composable
 fun TopBar(vm: CanvasViewModel, modifier: Modifier = Modifier, drop: Dp = 0.dp) {
     // (a press on the bar between its buttons is the bar's: never a dot on the canvas, nor a colour picked)
-    BoxWithConstraints(modifier.fillMaxWidth().height(Pc.BarHeight + drop).background(Pc.Bar).keepsItsTouches().padding(top = drop)) {
+    BoxWithConstraints(
+        modifier.fillMaxWidth().height(Pc.BarHeight + drop).background(Pc.Bar).keepsItsTouches()
+            .themeBarHairline().padding(top = drop),
+    ) {
         val fit = Pc.barFit(maxWidth)
         Row(
             Modifier.align(Alignment.CenterStart).padding(start = fit.margin),
@@ -335,10 +338,15 @@ private fun Modifier.tapOrHold(onClick: () -> Unit, onHold: () -> Unit): Modifie
 private fun ToolButton(icon: ImageVector, label: String, width: Dp, selected: Boolean, onHold: (() -> Unit)? = null, upright: Boolean = false, onClick: () -> Unit) {
     val touch = if (onHold != null) Modifier.tapOrHold(onClick, onHold) else Modifier.tap(onClick = onClick)
     val lit = animateHighlight(selected)
+    val pillShape = RoundedCornerShape(Pc.ToolPillCorner)
+    // Rainbow Sorbet washes its pill with the bands; the other themes fade in the accent tint
+    val pillBrush = themeToolPillBrush((if (Pc.light) 0.24f else 0.30f) * lit)
     Box(
         Modifier.buttonSize(width, upright)
-            // a soft theme pill fades in behind the selected tool
-            .background(Pc.ToolPill.copy(alpha = Pc.ToolPill.alpha * lit), RoundedCornerShape(Pc.ToolPillCorner))
+            .then(
+                if (pillBrush != null) Modifier.background(pillBrush, pillShape)
+                else Modifier.background(Pc.ToolPill.copy(alpha = Pc.ToolPill.alpha * lit), pillShape),
+            )
             .then(touch),
         contentAlignment = Alignment.Center,
     ) {
@@ -710,7 +718,12 @@ fun BrushSlider(value: Float, onChange: (Float) -> Unit, modifier: Modifier = Mo
                     drawPath(knob, Color.Black.copy(alpha = 0.06f))
                 }
                 drawPath(knob, Pc.SliderThumb)
-                drawPath(knob, Pc.SliderThumbRim, style = Stroke(width = 1.3.dp.toPx()))
+                val rimBrush = themeThumbRimBrush(knobRect)
+                if (rimBrush != null) {
+                    drawPath(knob, rimBrush, style = Stroke(width = 1.3.dp.toPx()))
+                } else {
+                    drawPath(knob, Pc.SliderThumbRim, style = Stroke(width = 1.3.dp.toPx()))
+                }
                 if (notches.any { kotlin.math.abs(it - value) < 1e-4f }) {
                     drawRoundRect(Pc.Accent, Offset((size.width - bar.width) / 2f, at.y + (thumb.height - bar.height) / 2f), bar, CornerRadius(bar.height / 2f))
                 }
