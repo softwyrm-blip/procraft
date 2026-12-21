@@ -82,11 +82,6 @@ internal fun themeThumbPath(rect: Rect): Path {
             val w = rect.width * 0.94f
             path.addOval(Rect(rect.center.x - w / 2f, midY - h / 2f, rect.center.x + w / 2f, midY + h / 2f))
         }
-        PcTheme.CARAMEL -> {
-            // a little caramel cube: a squarer pillow than Peach's, corners eased
-            val h = rect.height * 0.86f
-            path.addRoundRect(RoundRect(rect.left, midY - h / 2f, rect.right, midY + h / 2f, CornerRadius(h * 0.28f)))
-        }
         PcTheme.MINT -> {
             // a soda bubble: a clean round bead
             val r = rect.height * 0.48f
@@ -137,13 +132,6 @@ internal fun DrawScope.themeSliderWash(path: Path) {
             startY = 0f,
             endY = h,
         )
-        PcTheme.CARAMEL -> Brush.verticalGradient(
-            0f to Color.White.copy(alpha = 0.40f),
-            0.42f to Color.Transparent,
-            1f to Pc.Accent.copy(alpha = 0.34f),
-            startY = 0f,
-            endY = h,
-        )
         PcTheme.MINT -> Brush.verticalGradient(
             0f to Color.White.copy(alpha = 0.46f),
             0.40f to Color.White.copy(alpha = 0.14f),
@@ -180,22 +168,6 @@ private fun DrawScope.taro(c: Offset, r: Float, ink: Color) {
     }
 }
 
-/** Two stacked sugar cubes: a caramel's sweet. */
-private fun DrawScope.caramel(c: Offset, r: Float, ink: Color) {
-    drawRoundRect(
-        ink,
-        topLeft = Offset(c.x - r * 0.8f, c.y - r * 0.12f),
-        size = Size(r * 1.6f, r * 0.96f),
-        cornerRadius = CornerRadius(r * 0.3f),
-    )
-    drawRoundRect(
-        ink.copy(alpha = ink.alpha * 0.72f),
-        topLeft = Offset(c.x - r * 0.44f, c.y - r * 0.82f),
-        size = Size(r * 0.88f, r * 0.64f),
-        cornerRadius = CornerRadius(r * 0.22f),
-    )
-}
-
 /** Two soda bubbles, one big with a glint, one small. */
 private fun DrawScope.bubblePair(c: Offset, r: Float, ink: Color) {
     drawCircle(ink, radius = r * 0.62f, center = Offset(c.x - r * 0.18f, c.y + r * 0.16f))
@@ -203,7 +175,7 @@ private fun DrawScope.bubblePair(c: Offset, r: Float, ink: Color) {
     drawCircle(ink.copy(alpha = 0.55f), radius = r * 0.14f, center = Offset(c.x - r * 0.38f, c.y - r * 0.02f))
 }
 
-/** The brush library's Favourites row mark, drawn in the current theme's motif (blossom, sparkle, leaf, peach, taro, caramel or bubbles). */
+/** The brush library's Favourites row mark, drawn in the current theme's motif (blossom, sparkle, leaf, peach, taro or bubbles). */
 @Composable
 internal fun ThemeFavoritesIcon(tint: Color, modifier: Modifier = Modifier, size: Dp = 23.dp) {
     Canvas(modifier.size(size)) {
@@ -215,7 +187,6 @@ internal fun ThemeFavoritesIcon(tint: Color, modifier: Modifier = Modifier, size
             PcTheme.MATCHA -> leaf(c, r, tint, left = true)
             PcTheme.PEACH -> peach(c, r, tint)
             PcTheme.TARO -> taro(c, r, tint)
-            PcTheme.CARAMEL -> caramel(c, r, tint)
             PcTheme.MINT -> bubblePair(c, r, tint)
         }
     }

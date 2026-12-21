@@ -13,8 +13,8 @@
 - 自动构建：`.github/workflows/theme-apk.yml`（Actions 页 → Theme APK）
 - 安装包文件名：`procraft-theme-<版本>-arm64.apk`，约 318 MB，仅安卓 arm64
 - 改版版本号规则：上游 `X.Y.Z-xxx` → 改版 `X.Y.Z-theme.<rev>`，rev 取 `(运行号-1) % 98 + 1`，versionCode 随 rev 增大
-- **最新发布**：见文末最新一节（截至 2026-12-21 上午（run 31 成功）为 `theme-0.0.9-theme.31-31`，`update.json` 已指向 31；含七主题、汉化、内置更新、笔刷收藏、对比度自检、取色面板紧凑化、色环居中与收藏页记忆修复等）
-- 主题对比度自检：`python tools/theme_contrast.py`（七主题共 161 项，0 failed 才算过；改 `Theme.kt` 颜色后务必先跑它）
+- **最新发布**：见文末最新一节（截至 2026-12-21 中午为 `theme-0.0.9-theme.32-32`，`update.json` 已指向 32；含六主题、汉化、内置更新、笔刷收藏、对比度自检、取色面板紧凑化、色环居中与收藏页记忆修复等）
+- 主题对比度自检：`python tools/theme_contrast.py`（六主题共 138 项，0 failed 才算过；改 `Theme.kt` 颜色后务必先跑它）
 - 上游文档：`README.md`、`docs/plugins.md`、`docs/icons/STYLE_GUIDE.md`；翻译检查工具 `python tools/check_i18n.py --catalog --complete`
 
 ## 1. 现在有哪些改动（按提交顺序）
@@ -230,3 +230,8 @@
    - `.github/workflows/theme-apk.yml`：头部注释、Release notes、`update.json` 的 notes 都补上三套新主题中文名。
    - 概念稿 `procraft-concept-skin5.html` 在工作区根目录（未进仓库）。
    - 验证：`python tools/theme_contrast.py` 161 项 0 failed；`python tools/check_i18n.py --catalog --complete` zh-Hans 0 缺失；Kotlin/工作流靠本次 CI 构建验证（Release 见 Actions）。
+
+22. **删除海盐焦糖（2026-12-21 中午，主人反馈「和蜜桃乌龙差别不大，删了吧」）**
+   - 整体移除 `PcTheme.CARAMEL`：`Theme.kt` 的枚举项与全部 13 处 `when` 分支（ThemeAccent / ramp / SelectedRow / PickedRow / SelectedRowInk / Bar / BarGlyph / ColorRing / SideBar / SliderTrack / SliderEdge / 三个圆角）；`ThemeMotif.kt` 的方糖滑块、轨道晕染、`caramel()` 收藏图标与对应分支；`ActionsPanel.kt` 的 `themeName` / `themeSwatches` 分支；`simplified_chinese.rs` 的 `("Sea Salt Caramel","海盐焦糖")`；`tools/theme_contrast.py` 的 `THEMES`；`theme-apk.yml` 头部注释、Release notes、`update.json` notes 中的海盐焦糖。
+   - `PcTheme.of(key)` 特意把旧键 `"caramel"` 回退到 `PEACH`：平板若正选着海盐焦糖，更新后会落到最接近的蜜桃乌龙，而不是默认的奶油玫瑰；其他未知键仍回退 BLOSSOM。
+   - 现为 **六主题**：奶油玫瑰 / 铃兰蓝 / 抹茶奶绿 / 蜜桃乌龙 / 香芋奶盖 / 薄荷苏打；对比度脚本 **138 checks · 0 failed · 0 warnings**，`check_i18n --catalog --complete` zh-Hans 0 缺失；概念稿 `procraft-concept-skin5.html` 保留原样（历史概念）。

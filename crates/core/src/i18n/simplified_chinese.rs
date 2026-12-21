@@ -1299,7 +1299,6 @@ pub(super) const MESSAGES: &super::Messages = &[
     ("Screen Print", "丝网印刷"),
     ("Screen Size", "屏幕尺寸"),
     ("Scrub", "来回擦拭"),
-    ("Sea Salt Caramel", "海盐焦糖"),
     ("Search", "搜索"),
     ("Search Library", "搜索素材库"),
     ("Search plugins", "搜索插件"),

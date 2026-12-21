@@ -115,7 +115,6 @@ private fun themeName(theme: PcTheme): String = when (theme) {
     PcTheme.MATCHA -> tr("Matcha")
     PcTheme.PEACH -> tr("Peach Oolong")
     PcTheme.TARO -> tr("Taro Milk")
-    PcTheme.CARAMEL -> tr("Sea Salt Caramel")
     PcTheme.MINT -> tr("Mint Soda")
 }
 
@@ -126,7 +125,6 @@ private fun themeSwatches(theme: PcTheme): List<Color> = when (theme) {
     PcTheme.MATCHA -> listOf(Color(0xFF7FAE86), Color(0xFFA9C99B), Color(0xFFDDEBD6))
     PcTheme.PEACH -> listOf(Color(0xFFE39A72), Color(0xFFF2C9A9), Color(0xFFF8E0D2))
     PcTheme.TARO -> listOf(Color(0xFFA284D3), Color(0xFFC3A8E6), Color(0xFFEFE4F8))
-    PcTheme.CARAMEL -> listOf(Color(0xFFC88244), Color(0xFFE0A876), Color(0xFFF2E7DA))
     PcTheme.MINT -> listOf(Color(0xFF3F9E8D), Color(0xFF86C9BA), Color(0xFFDFF4F0))
 }
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Theme contrast check for ProCraft's seven colour themes.
+"""Theme contrast check for ProCraft's six colour themes.
 
 Reads the theme tokens straight out of `android/.../ui/Theme.kt` (so it never drifts from the
 app), computes WCAG contrast and OKLab colour difference (Delta E) for the pairs that decide
@@ -17,7 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 THEME_KT = ROOT / "android/app/src/main/java/io/github/artcraftandroid/procraft/ui/Theme.kt"
 
-THEMES = ["BLOSSOM", "BLUEBELL", "MATCHA", "PEACH", "TARO", "CARAMEL", "MINT"]
+THEMES = ["BLOSSOM", "BLUEBELL", "MATCHA", "PEACH", "TARO", "MINT"]
 
 
 def rgb(hexval):
