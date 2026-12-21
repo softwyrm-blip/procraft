@@ -13,7 +13,7 @@
 - 自动构建：`.github/workflows/theme-apk.yml`（Actions 页 → Theme APK）
 - 安装包文件名：`procraft-theme-<版本>-arm64.apk`，约 318 MB，仅安卓 arm64
 - 改版版本号规则：上游 `X.Y.Z-xxx` → 改版 `X.Y.Z-theme.<rev>`，rev 取 `(运行号-1) % 98 + 1`，versionCode 随 rev 增大
-- **最新发布**：见文末最新一节（截至 2026-12-21 上午为 `theme-0.0.9-theme.30-30`，`update.json` 已指向 30；含七主题、汉化、内置更新、笔刷收藏、对比度自检、取色面板紧凑化、色环居中与收藏页记忆修复等）
+- **最新发布**：见文末最新一节（截至 2026-12-21 上午（run 31 成功）为 `theme-0.0.9-theme.31-31`，`update.json` 已指向 31；含七主题、汉化、内置更新、笔刷收藏、对比度自检、取色面板紧凑化、色环居中与收藏页记忆修复等）
 - 主题对比度自检：`python tools/theme_contrast.py`（七主题共 161 项，0 failed 才算过；改 `Theme.kt` 颜色后务必先跑它）
 - 上游文档：`README.md`、`docs/plugins.md`、`docs/icons/STYLE_GUIDE.md`；翻译检查工具 `python tools/check_i18n.py --catalog --complete`
 
