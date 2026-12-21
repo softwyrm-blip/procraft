@@ -13,7 +13,7 @@
 - 自动构建：`.github/workflows/theme-apk.yml`（Actions 页 → Theme APK）
 - 安装包文件名：`procraft-theme-<版本>-arm64.apk`，约 318 MB，仅安卓 arm64
 - 改版版本号规则：上游 `X.Y.Z-xxx` → 改版 `X.Y.Z-theme.<rev>`，rev 取 `(运行号-1) % 98 + 1`，versionCode 随 rev 增大
-- **最新发布**：见文末最新一节（截至 2026-12-21 下午为 `theme-0.0.9-theme.33-33`，`update.json` 已指向 33；含六主题：奶油玫瑰 / 铃兰蓝 / 抹茶奶绿 / 蜜桃乌龙 / 香芋奶盖 / 彩虹雪酪，以及汉化、内置更新、笔刷收藏、对比度自检等）
+- **最新发布**：见文末最新一节（截至 2026-12-21 下午为 `theme-0.0.9-theme.34-34`，`update.json` 已指向 34；含六主题：奶油玫瑰 / 铃兰蓝 / 抹茶奶绿 / 蜜桃乌龙 / 香芋奶盖 / 彩虹雪酪，以及汉化、内置更新、笔刷收藏、对比度自检等）
 - 主题对比度自检：`python tools/theme_contrast.py`（六主题共 138 项，0 failed 才算过；改 `Theme.kt` 颜色后务必先跑它）
 - 上游文档：`README.md`、`docs/plugins.md`、`docs/icons/STYLE_GUIDE.md`；翻译检查工具 `python tools/check_i18n.py --catalog --complete`
 
@@ -254,3 +254,4 @@
    - 新建时也直接存中文：`CanvasSession::change` 在每次文档变更后，把本次新出现的默认名图层/组/蒙版改成当前语言（已有图层不重写）；新作品/自定义画布/图片建画布的第一层、添加帧/页、补间帧、导入 PDF 页分别在创建处本地化。顺手把 `project.rs` 里几处空名兜底的英文 `Untitled Artwork` 改为 `tr(DEFAULT_NAME)`。
    - zh-Hans 新增词条：`Layer Mask` → `图层蒙版`、`New group` → `新建组`、`Page {0}` → `第 {0} 页`（`Layer {0}`、`Frame {0}` 原已有）。其他语言目录暂缺这三条时回退英文，与主题名等 fork 专有文案现状一致。
    - 新增 Rust 单元测试 `only_default_layer_names_are_localized`，覆盖默认名识别与用户自命名不误伤。验证：`cargo fmt --check` 通过；定向 Rust 测试 `only_default_layer_names_are_localized` 通过（本机内存有限，需 `CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0 CARGO_PROFILE_TEST_DEBUG=0` 低内存参数，否则编译 `procraft-core` 测试会被 OOM 杀掉）；`python3 tools/check_i18n.py --base HEAD --check-existing` 通过；`check_i18n.py --catalog --complete` 中 zh-Hans 无 missing/unknown（完整检查仍因其他语言缺 fork 专有文案而非零退出，非本次引入）。
+   - 已随 Theme APK run 34 发布为 `theme-0.0.9-theme.34-34`（2026-12-21 下午），`update.json` 已指向 `0.0.9-theme.34`；旧 run 26 仍在排队，未受影响。
