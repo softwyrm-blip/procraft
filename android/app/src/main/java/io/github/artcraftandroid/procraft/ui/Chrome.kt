@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.wrapContentHeight
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -69,6 +70,13 @@ import io.github.artcraftandroid.procraft.core.sideSliderShownPercent
 import io.github.artcraftandroid.procraft.core.sideThumbShadow
 
 private val SliderLeft = 5.dp
+
+/** How the modify square is painted: solid accent while lit, a hollow glyph outline while not. */
+internal data class ModifyButtonPaint(val color: Color, val filled: Boolean)
+
+internal fun modifyButtonPaint(lit: Boolean): ModifyButtonPaint =
+    if (lit) ModifyButtonPaint(Pc.Accent, filled = true) else ModifyButtonPaint(Pc.SideGlyph, filled = false)
+
 /** The smallest the Gallery label is drawn to fit its button, in a language whose word for it is long. */
 internal val GalleryLeast = 11.sp
 private val SizeTrackTop = 6.dp
@@ -103,32 +111,53 @@ private fun Modifier.tap(enabled: Boolean = true, onClick: () -> Unit): Modifier
  * of a second until let go (the shared core times it: [buttonRepeats], [buttonTapped]).
  */
 private fun Modifier.repeating(enabled: Boolean, action: () -> Unit): Modifier = composed {
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val act by rememberUpdatedState(action)
+    val on by rememberUpdatedState(enabled)
     pointerInput(enabled) {
         if (!enabled) return@pointerInput
-        awaitEachGesture {
-            awaitFirstDown().consume()
-            val start = System.nanoTime()
-            val held = { (System.nanoTime() - start) / 1e9 }
-            var done = 0u
-            val repeating = scope.launch {
-                while (true) {
-                    val due = io.github.artcraftandroid.procraft.core.buttonRepeats(held())
-                    while (done < due) {
-                        act()
-                        done++
-                    }
-                    delay(REPEAT_LOOK_MS)
+        // the repeats are the press's own, ended with it however it ends: let go, called off, or
+        // the button turned off (which starts this again). They ran on in the screen's scope once
+        // Undo held to the start of the history turned it off, undoing every stroke as it was laid.
+        coroutineScope {
+            awaitEachGesture {
+                awaitFirstDown().consume()
+                val start = System.nanoTime()
+                val held = { (System.nanoTime() - start) / 1e9 }
+                val repeating = launch { repeatWhileHeld(held, { on }, { act() }) }
+                val up = try {
+                    waitForUpOrCancellation()
+                } finally {
+                    repeating.cancel()
+                }
+                if (up != null && io.github.artcraftandroid.procraft.core.buttonTapped(held())) {
+                    up.consume()
+                    act()
                 }
             }
-            val up = waitForUpOrCancellation()
-            repeating.cancel()
-            if (up != null && io.github.artcraftandroid.procraft.core.buttonTapped(held())) {
-                up.consume()
-                act()
-            }
         }
+    }
+}
+
+/**
+ * A held button's repeats: [act] each time the next is due ([repeats] after the seconds [held]
+ * says), looked at every [lookMs], for as long as the button is [on]. Undo held down to the start
+ * of the history ends there, its button turned off.
+ */
+internal suspend fun repeatWhileHeld(
+    held: () -> Double,
+    on: () -> Boolean,
+    act: () -> Unit,
+    repeats: (Double) -> UInt = { io.github.artcraftandroid.procraft.core.buttonRepeats(it) },
+    lookMs: Long = REPEAT_LOOK_MS,
+) {
+    var done = 0u
+    while (on()) {
+        val due = repeats(held())
+        while (done < due && on()) {
+            act()
+            done++
+        }
+        delay(lookMs)
     }
 }
 
@@ -200,21 +229,23 @@ private fun ActionButtons(vm: CanvasViewModel, fit: Pc.BarFit, upright: Boolean)
 private fun ToolButtons(vm: CanvasViewModel, fit: Pc.BarFit, upright: Boolean) {
     // the layers and colour panels take the highlight from the current tool while open
     val panelOpen = vm.panel == Panel.LAYERS || vm.panel == Panel.COLOR || vm.transforming || vm.selecting || vm.adjustment != null
+    // the tool in use: the stroke's own while it goes on with another (the pen set to erase)
+    val tool = vm.strokeTool ?: vm.tool
     // painting an adjustment on (or cloning), the brush shows it
     ToolButton(
         if (vm.adjustPencil) PcIcons.BrushPaintedOn else PcIcons.Brush,
         tr("Paint"),
         fit.button,
-        selected = vm.adjustPencil || (!panelOpen && vm.tool == ToolKind.PAINT),
+        selected = vm.adjustPencil || (!panelOpen && tool == ToolKind.PAINT),
         onHold = { vm.toolHeld(ToolKind.PAINT) },
         upright = upright,
     ) {
         vm.toolPressed(ToolKind.PAINT)
     }
-    ToolButton(PcIcons.Smudge, tr("Smudge"), fit.button, selected = !panelOpen && vm.tool == ToolKind.SMUDGE, onHold = { vm.toolHeld(ToolKind.SMUDGE) }, upright = upright) {
+    ToolButton(PcIcons.Smudge, tr("Smudge"), fit.button, selected = !panelOpen && tool == ToolKind.SMUDGE, onHold = { vm.toolHeld(ToolKind.SMUDGE) }, upright = upright) {
         vm.toolPressed(ToolKind.SMUDGE)
     }
-    ToolButton(PcIcons.Erase, tr("Erase"), fit.button, selected = !panelOpen && vm.tool == ToolKind.ERASE, onHold = { vm.toolHeld(ToolKind.ERASE) }, upright = upright) {
+    ToolButton(PcIcons.Erase, tr("Erase"), fit.button, selected = !panelOpen && tool == ToolKind.ERASE, onHold = { vm.toolHeld(ToolKind.ERASE) }, upright = upright) {
         vm.toolPressed(ToolKind.ERASE)
     }
     ToolButton(PcIcons.Layers, tr("Layers"), fit.button, selected = vm.panel == Panel.LAYERS, upright = upright) { vm.toggle(Panel.LAYERS) }
@@ -510,14 +541,21 @@ fun SideBar(
         ) {
             Box(
                 Modifier.size(Pc.ModifySize).drawBehind {
-                    val w = Pc.ModifyStroke.toPx()
-                    drawRoundRect(
-                        if (vm.modifyLit) Pc.Accent else Pc.SideGlyph,
-                        topLeft = Offset(w / 2f, w / 2f),
-                        size = Size(size.width - w, size.height - w),
-                        cornerRadius = CornerRadius(Pc.ModifyCorner.toPx() - w / 2f),
-                        style = Stroke(w),
-                    )
+                    val paint = modifyButtonPaint(vm.modifyLit)
+                    if (paint.filled) {
+                        // Lit means filled, not merely a same-family outline in a slightly
+                        // stronger tint: in the themes those two outlines were hard to tell apart.
+                        drawRoundRect(paint.color, cornerRadius = CornerRadius(Pc.ModifyCorner.toPx()))
+                    } else {
+                        val w = Pc.ModifyStroke.toPx()
+                        drawRoundRect(
+                            paint.color,
+                            topLeft = Offset(w / 2f, w / 2f),
+                            size = Size(size.width - w, size.height - w),
+                            cornerRadius = CornerRadius(Pc.ModifyCorner.toPx() - w / 2f),
+                            style = Stroke(w),
+                        )
+                    }
                 },
             )
         }
@@ -752,6 +790,16 @@ private val NotchHeight = 4.dp
 /** How a side slider's thumb shadow is drawn: worked out once, the same on either look. */
 private val ThumbShadow: List<ShadowStep> by lazy { sideThumbShadow() }
 
+/** The least the brush cursor's outline shows, its radius in pixels. */
+private const val CURSOR_LEAST = 2f
+
+/**
+ * The radius the cursor's outline is drawn at for a brush (or its newest stamp) [radius] pixels on the
+ * screen: never too small to see. A light touch, a stroke's tapered start and the canvas zoomed out took
+ * it under that, where it went and came back as the stroke did.
+ */
+internal fun cursorRingRadius(radius: Float): Float = radius.coerceAtLeast(CURSOR_LEAST)
+
 /**
  * The brush's outline where the pen paints or hovers, in the brush's own shape (the round tip's a
  * circle): a thin dark line with a light edge outside it, or in the colour painted with. Hovering, the brush's
@@ -762,8 +810,8 @@ private val ThumbShadow: List<ShadowStep> by lazy { sideThumbShadow() }
 fun BrushCursor(vm: CanvasViewModel) {
     LiquifyRing(vm)
     val at = vm.cursorAt ?: return
-    val r = vm.cursorRadius
-    if (r < 2f) return
+    if (vm.cursorRadius <= 0f) return
+    val r = cursorRingRadius(vm.cursorRadius)
     val style = vm.cursorStyle
     val paint = CanvasSpace.color(vm.colorRgb())
     val shape = vm.cursorShape
@@ -776,7 +824,7 @@ fun BrushCursor(vm: CanvasViewModel) {
     val strength = hoverFillStrength(vm.opacity, look.opacity, vm.cursorFillShown)
     val lines = vm.cursorShown.coerceIn(0f, 1f)
     if (lines <= 0f && (fill == null || strength <= 0f)) return
-    val fillR = r * look.size.coerceIn(0f, 1f)
+    val fillR = vm.cursorRadius * look.size.coerceIn(0f, 1f)
     androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
         // the stamp under the outline, turned as the stamps are
         if (fill != null && fillR >= 1f && strength > 0f) {

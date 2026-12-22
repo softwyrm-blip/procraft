@@ -18,13 +18,16 @@ use procraft_engine::textures::{self, GrayImage, TEXTURE_SIZE};
 
 use crate::{Gpu, GpuError};
 
+mod board;
 mod carry_check;
 mod copies;
+mod counted;
 mod display_check;
 pub(crate) mod filter_layers;
 mod fragments;
 pub(crate) mod history_file;
 mod outside;
+mod place_check;
 pub(crate) mod plugin_compute;
 pub(crate) mod plugin_filter;
 pub(crate) mod plugin_picture;
@@ -36,8 +39,11 @@ mod second_marks;
 mod second_waits;
 mod smudge;
 mod store;
+mod tip_pace;
 pub(crate) mod window_check;
 
+pub(crate) use board::Drawing as BoardDrawing;
+pub use board::{BoardMark, BoardQuad, BoardShown, BoardTexture, board_texture_bytes};
 pub(crate) use carry_check::CarryCheck;
 pub use carry_check::CarryFault;
 use copies::Copies;
@@ -45,6 +51,8 @@ pub use display_check::DisplayCheck;
 pub use outside::OutsideTransform;
 #[cfg(all(test, not(target_vendor = "apple")))]
 pub(crate) use outside::outside_transform_source;
+pub(crate) use place_check::PlaceCheck;
+pub use place_check::PlaceFault;
 pub use provisional::ProvisionalRoom;
 pub(crate) use rule_check::RuleCheck;
 pub use rule_check::RuleFault;
@@ -956,6 +964,8 @@ struct FrostMade {
     /// The colour table's (see [`DisplayLut::id`]).
     lut: Option<u64>,
     look: Option<ViewLook>,
+    /// The pictures over the canvas (see [`board::BoardDraw::id`]).
+    board: u64,
 }
 
 impl BackdropGpu {
@@ -4517,18 +4527,19 @@ struct Snapshot {
     layer: LayerId,
     rect: IRect,
     pixels: Held,
-    saved: Arc<std::sync::OnceLock<procraft_engine::canvas_history::Pixels>>,
 }
 
 enum Held {
     Texture(wgpu::Texture),
-    /// See [`procraft_engine::applz4`].
+    /// Packed here (see [`procraft_engine::applz4`]), or as an artwork opened kept it (see
+    /// [`procraft_engine::canvas_history::Small`]): then perhaps only where it differs from what
+    /// the layer has as the step is undone.
     Packed(procraft_engine::canvas_history::Pixels),
 }
 
 impl Snapshot {
     fn on_gpu(layer: LayerId, rect: IRect, texture: wgpu::Texture) -> Snapshot {
-        Snapshot { layer, rect, pixels: Held::Texture(texture), saved: Arc::default() }
+        Snapshot { layer, rect, pixels: Held::Texture(texture) }
     }
 
     /// Its texture, if it is on the GPU.
@@ -4550,7 +4561,7 @@ impl Snapshot {
     /// What it takes compressed off the GPU.
     fn packed_bytes(&self) -> u64 {
         match &self.pixels {
-            Held::Texture(_) => self.saved.get().map_or(0, |bytes| bytes.0.len() as u64),
+            Held::Texture(_) => 0,
             Held::Packed(bytes) => bytes.0.len() as u64,
         }
     }
@@ -4689,6 +4700,12 @@ impl Step {
     fn bytes(&self) -> u64 {
         let selection = self.selection.as_ref().and_then(Option::as_ref).map_or(0, |s| s.len() as u64);
         self.pixels.iter().map(Snapshot::bytes).sum::<u64>() + selection
+    }
+
+    /// Whether any of its pixels are kept only where they differ from what the layer has as it is
+    /// undone (see [`Held::Packed`]).
+    fn leans(&self) -> bool {
+        self.pixels.iter().any(|s| matches!(&s.pixels, Held::Packed(p) if p.leans()))
     }
 
     /// What its pixels kept compressed off the GPU take.
@@ -5025,6 +5042,17 @@ pub struct Canvas {
     tip_work: u64,
     tip_ceiling: u64,
     tip_sent: Option<crate::Sent>,
+    /// A stroke's own tip while the GPU is behind (see `tip_pace.rs`): the room the next has, the
+    /// work the last render laid of it, one in how many of its stamps that was, and whether it is
+    /// laid so (as it is unless a test asks).
+    tip_room: tip_pace::TipRoom,
+    tip_laid: u64,
+    tip_every: usize,
+    own_tips_paced: bool,
+    /// When the tip was last given, and whether the next render lays it whole, the pen resting (see
+    /// [`Canvas::tip_rests_at`]).
+    tip_given: Option<std::time::Instant>,
+    tip_whole: bool,
     /// The frame this render draws had to wait for the GPU to get through the one before (see
     /// [`Canvas::frame_waited_for_gpu`]).
     waited_for_gpu: bool,
@@ -5060,6 +5088,9 @@ pub struct Canvas {
     /// It is the fragment passes' rule check's own canvas (see `rule_check.rs`), and lays its
     /// stroke in them (`Some(true)`) or by the plain pass as told.
     checking_rule: Option<bool>,
+    /// It is the check's own canvas for paint laid in place in fragment passes (see
+    /// `place_check.rs`), and lays its strokes as asked.
+    checking_place: bool,
     /// The lists of tiles the rule's passes read (see [`RuleLists`]), and the most words one may
     /// hold (see [`RULE_LIST_MOST`]).
     rule_lists: RuleLists,
@@ -5220,6 +5251,8 @@ pub struct Canvas {
     paced_each: bool,
     /// Compute dispatches recorded for smudges, paint laid in place and stamps laid by their rule.
     dispatched: AtomicU64,
+    /// What the renders were counted to lay since last taken (see `counted.rs`).
+    counting: crate::work_said::Counting,
     /// Wet paint and paint laid in place go down a stamp a dispatch, as they did before runs of
     /// stamps were laid at once (see [`Canvas::lay_stamp_by_stamp`]); and whether paint laid in
     /// place may go down in runs on this GPU (see [`Gpu::lays_runs_in_place`]).
@@ -5432,6 +5465,8 @@ pub struct Canvas {
     kept_stroke: Option<Box<smudge::KeptStroke>>,
     /// The picture round the canvas, by the id it was given, bound to be drawn.
     surround_picture: Option<(u64, wgpu::BindGroup)>,
+    /// The pictures laid over the canvas and round it (see `board.rs`), while there are any.
+    board: board::BoardDraw,
     smudge_params: wgpu::Buffer,
     /// The slots it holds (a smudge stamp's uniform takes two).
     smudge_capacity: u64,
@@ -5484,6 +5519,12 @@ pub struct Canvas {
     parted_on: bool,
     /// Whether the composite is made around pictures of what isn't being worked on, and them.
     cache_composites: bool,
+    /// Only its picture is wanted, nothing on it worked on (see [`Canvas::set_picture_only`]).
+    picture_only: bool,
+    /// A group's layers are brought back all at once, as they were (see [`Canvas::whole_groups`]).
+    whole_groups: bool,
+    /// The most layers' textures it has held at once (see [`Canvas::most_layers_held`]).
+    layers_most: usize,
     /// The ways of making the composite said in the log so far (see `tell_composite_path`): 1
     /// from every layer, 2 around the cached pictures.
     composite_told: u8,
@@ -5508,6 +5549,9 @@ pub struct Canvas {
     /// read again only when theirs has.
     versions: HashMap<LayerId, u64>,
     version: u64,
+    /// The layers known to hold nothing (see [`Canvas::layer_is_blank`]), each with the steps made
+    /// as it was found so: every step since has only erased or smudged there.
+    blank: HashMap<LayerId, u64>,
     /// Layers past the budget are still to be parked (a render parks only a few).
     parking_left: bool,
     /// How the last remake of the caches went.
@@ -5519,6 +5563,8 @@ pub struct Canvas {
     renders: u64,
     undo: Vec<Step>,
     redo: Vec<Step>,
+    /// What saves know the steps and the layers they hold by (see `history_file.rs`).
+    keys: history_file::Keys,
     /// The history's older pixels being packed (see [`Canvas::pack_history`]), and a count that
     /// goes up whenever its textures' pixels change (a step undone or redone).
     packing: Option<Packing>,
@@ -5825,6 +5871,12 @@ impl Canvas {
             tip_work: TIP_WORK_FIRST,
             tip_ceiling: TIP_WORK_MOST,
             tip_sent: None,
+            tip_room: tip_pace::TipRoom::default(),
+            tip_laid: 0,
+            tip_every: 1,
+            own_tips_paced: true,
+            tip_given: None,
+            tip_whole: false,
             waited_for_gpu: false,
             tip_stamps: (0, 0),
             rule_out: None,
@@ -5838,6 +5890,7 @@ impl Canvas {
             stroke_carries: false,
             lot_work: None,
             checking_rule: None,
+            checking_place: false,
             rule_lists: RuleLists::default(),
             rule_list_most: RULE_LIST_MOST,
             work_left_out: false,
@@ -5908,6 +5961,7 @@ impl Canvas {
             paced_holding: false,
             paced_each: false,
             dispatched: AtomicU64::new(0),
+            counting: Default::default(),
             stamp_by_stamp: false,
             runs_in_place: gpu.lays_runs_in_place(),
             wet_settle: gpu.is_gl(),
@@ -6013,6 +6067,7 @@ impl Canvas {
             keeps_stroke: false,
             kept_stroke: None,
             surround_picture: None,
+            board: board::BoardDraw::default(),
             smudge_params: smudge_params(device, SMUDGE_SLOTS_MADE),
             smudge_spare: [spare_buffer(device), spare_buffer(device)],
             smudge_capacity: SMUDGE_SLOTS_MADE,
@@ -6033,6 +6088,9 @@ impl Canvas {
             stroke_step: None,
             ops: Vec::new(),
             cache_composites: false,
+            picture_only: false,
+            whole_groups: false,
+            layers_most: 0,
             composite_told: 0,
             dragged: None,
             caches: None,
@@ -6043,6 +6101,7 @@ impl Canvas {
             changed: HashSet::new(),
             versions: HashMap::new(),
             version: 0,
+            blank: HashMap::new(),
             parking_left: false,
             last_remake: None,
             resident_budget: 0,
@@ -6054,6 +6113,7 @@ impl Canvas {
             parted_on: true,
             undo: Vec::new(),
             redo: Vec::new(),
+            keys: history_file::Keys::default(),
             packing: None,
             history_generation: 0,
             packer: None,
@@ -6101,6 +6161,8 @@ impl Canvas {
     /// render puts them there (making the arrays first, if the canvas goes without them yet),
     /// before any work that reads them.
     pub fn use_sources(&mut self, _gpu: &Gpu, style: &mut StrokeStyle, brush: &Brush) {
+        // (and laid as it is here, which the app goes by from the start: see `Canvas::laid_here`)
+        *style = self.laid_here(*style);
         if brush.shape.source.is_none() && brush.grain.source.is_none() {
             return;
         }
@@ -6726,11 +6788,14 @@ impl Canvas {
         let brush = StrokeStyle { color: [0.0; 3], opacity: 0.0, ..style };
         if self.rated_style.replace(brush).is_some_and(|was| was != brush) {
             self.rates_unproven();
+            self.tip_room = tip_pace::TipRoom::default();
         }
         self.may_lay_again = true;
         self.second_may_lay_again = true;
         // (another brush may take more or less: its tips find how much the GPU keeps up with anew)
         self.tip_ceiling = TIP_WORK_MOST;
+        self.tip_room.begin();
+        self.tip_every = 1;
         self.brush_across = None;
         self.prediction.clear();
         self.laid = Some(Vec::new());
@@ -6738,6 +6803,7 @@ impl Canvas {
         let within = self.lay_within;
         self.laid_second = None;
         self.stroke_carries = false;
+        let style = self.laid_here(style);
         self.active = Some(ActiveStroke::new(layer, style, false, within));
     }
 
@@ -6750,6 +6816,20 @@ impl Canvas {
     /// into those.
     pub fn stroke_format(&self) -> wgpu::TextureFormat {
         self.pipelines.stroke_format
+    }
+
+    /// `style` as this canvas lays it: wet paint and dry paint laid in place laid dry by the plain
+    /// pass where they would go through fragment passes found laying nothing in place, or not yet
+    /// checked (see `place_check.rs`); every other stroke as it is.
+    pub fn laid_here(&self, style: StrokeStyle) -> StrokeStyle {
+        if !style.paints_in_place()
+            || self.pipelines.compute.is_some()
+            || self.checking_place
+            || self.gpu.lays_in_place_in_fragments()
+        {
+            return style;
+        }
+        StrokeStyle { laid_in_place: false, ..style.dry() }
     }
 
     /// Begins a stroke as [`Canvas::begin_stroke`] does, with a dual brush's second (its stamps
@@ -7312,7 +7392,8 @@ impl Canvas {
     /// The open stroke's tip, drawn over it until the next stamps or tip: its last stamps as
     /// they'd be drawn were it to end now. The tip drawn already, with no stamps since, stays:
     /// laid again (by rule, from what was under it) each frame the pen was held still, a glaze's
-    /// long tip kept a slow GPU as busy as a moving stroke did.
+    /// long tip kept a slow GPU as busy as a moving stroke did. Laid thinner while the GPU is
+    /// behind (see `tip_pace.rs`).
     pub fn set_tip(&mut self, stamps: &[Stamp]) {
         if self.tip_stays(stamps, &[]) {
             return;
@@ -7323,13 +7404,15 @@ impl Canvas {
         }
         self.note_tip(stamps, &[]);
         let at = self.ops.len();
-        // (measured, it counts where the stroke reaches, as drawn)
-        let bounds = self.push_stamps(stamps, false);
+        // (measured, it counts where the stroke reaches, as drawn; known for a tip: what a render
+        // leaves of it is laid for nothing once the next takes its place, see `without_passing_tips`)
+        let bounds = self.push_stamps_as(stamps, false, false, self.own_tips_paced);
         if bounds.is_empty() || self.measuring {
             return;
         }
         self.ops.insert(at, Op::SaveTip(bounds));
         self.tip = Some(bounds);
+        (self.tip_given, self.tip_whole) = (Some(std::time::Instant::now()), false);
     }
 
     /// Whether the tip drawn already (a dual brush's, or one laid in place, with its second's) is
@@ -8079,7 +8162,15 @@ impl Canvas {
 
     /// Whether work queued and not yet done changes `layer`'s pixels (a stroke open on it counts).
     pub fn writes_queued(&self, layer: LayerId) -> bool {
-        self.ops_layers().1.contains(&layer)
+        self.ops_layers(true).1.contains(&layer)
+    }
+
+    /// Whether `layer` is known to hold nothing at all, so that erasing or smudging there shows
+    /// nothing: made and not painted on since, or read from its artwork so. Known without asking
+    /// the GPU; one it can't be told of (painted, then undone or cleared) isn't.
+    pub fn layer_is_blank(&self, layer: LayerId) -> bool {
+        let new = !self.layers.contains_key(&layer) && !self.parked.contains_key(&layer);
+        (new || self.blank.contains_key(&layer)) && !self.ops_layers(false).1.contains(&layer)
     }
 
     /// Ends the open stroke as [`Canvas::end_stroke`] does, knowing that it changes pixels only
@@ -8948,9 +9039,10 @@ impl Canvas {
 
     /// `step` with any of its pixels kept compressed (see [`Canvas::pack_history`]) back in
     /// textures, uploaded in `encoder` before what is recorded after: the upload buffers go in
-    /// `uploaded`, to be given back once it is sent.
+    /// `uploaded`, to be given back once it is sent. Those an artwork kept only where they differ
+    /// from what the layer has now take the rest from the layer, as it is when the step is applied.
     fn unpacked(
-        &self,
+        &mut self,
         gpu: &Gpu,
         encoder: &mut wgpu::CommandEncoder,
         mut step: Step,
@@ -8959,11 +9051,18 @@ impl Canvas {
         for s in &mut step.pixels {
             let Held::Packed(bytes) = &s.pixels else { continue };
             let (w, h) = (s.rect.width(), s.rect.height());
-            let size = w as usize * h as usize * 4;
-            let Some(rows) = bytes.unpack(size) else {
+            let Some(region) = bytes.region(w, h) else {
                 log::error!("an undo step's kept pixels are damaged");
                 continue;
             };
+            let (rows, as_it_is) = (region.rows, region.as_it_is);
+            if !as_it_is.is_empty() {
+                self.restore_all(gpu, [s.layer], true);
+                if !self.layers.contains_key(&s.layer) {
+                    log::error!("an undo step's layer isn't here");
+                    continue;
+                }
+            }
             // a whole layer's into a texture the canvas's size, as it was kept, else the region's
             let texture = if s.rect == self.full() {
                 self.take_spare().unwrap_or_else(|| texture(gpu, "undo", self.width, self.height, LAYER_FORMAT))
@@ -8980,6 +9079,16 @@ impl Canvas {
                 })
             };
             uploaded.extend(self.upload(gpu, encoder, &texture, IRect::from_size(w, h), &rows, 0, w as usize * 4));
+            if let Some(layer) = self.layers.get(&s.layer) {
+                for [x, y, w, h] in as_it_is {
+                    gpu.copy_texture_to_texture(
+                        encoder,
+                        copy_at(&layer.texture, s.rect.x0 + x as i32, s.rect.y0 + y as i32),
+                        copy_at(&texture, x as i32, y as i32),
+                        extent(w, h),
+                    );
+                }
+            }
             s.pixels = Held::Texture(texture);
         }
         step
@@ -9318,8 +9427,15 @@ impl Canvas {
     /// that only put pixels back: the document now follows another's layers (a model's channels
     /// share theirs), which its own such steps would undo and redo out of step with.
     pub fn forget_document_steps(&mut self) {
-        self.undo.retain(|s| s.doc.is_none());
-        self.redo.retain(|s| s.doc.is_none());
+        for steps in [&mut self.undo, &mut self.redo] {
+            // (a step kept only where it differs from what comes after it, with one of those gone)
+            if let Some(last) = steps.iter().rposition(|s| s.doc.is_some() && !s.pixels.is_empty())
+                && let Some(apart) = steps.get(..last).and_then(|s| s.iter().rposition(Step::leans))
+            {
+                steps.drain(..=apart);
+            }
+            steps.retain(|s| s.doc.is_none());
+        }
     }
 
     /// An undo step that changes nothing here, named `name`: a change kept outside the canvas
@@ -9447,6 +9563,33 @@ impl Canvas {
         if !on {
             self.spare_caches = None;
         }
+    }
+
+    /// Only its picture is wanted (an artwork opened to be exported or previewed, shown in no
+    /// window and painted on by no one): with a budget, every item is composited into the one picture
+    /// below what is worked on, a few layers brought back at a time, none staying on the GPU for being
+    /// worked on. The picture is that of every layer composited in turn, bit for bit. Before its first
+    /// render.
+    pub fn set_picture_only(&mut self, on: bool) {
+        self.picture_only = on;
+        self.caches = None;
+        self.remake = None;
+        self.spare_caches = None;
+        self.invalidate();
+    }
+
+    /// Takes a group as one item of the composite, all of its layers on the GPU at once while any of
+    /// it is worked on or it is put into a cache, as it was: for tests of what that held.
+    #[doc(hidden)]
+    pub fn whole_groups(&mut self, on: bool) {
+        self.whole_groups = on;
+        self.invalidate();
+    }
+
+    /// The most layers' textures it has held on the GPU at once since it was made: past the budget
+    /// where more were worked on, or composited, at once.
+    pub fn most_layers_held(&self) -> usize {
+        self.layers_most.max(self.layers.len())
     }
 
     /// Lets the caches go (and any remake of them, with `remake`), their textures kept for the
@@ -9579,6 +9722,7 @@ impl Canvas {
         self.changed.insert(id);
         self.version += 1;
         self.versions.insert(id, self.version);
+        self.blank.remove(&id);
     }
 
     /// Layer `id`'s pixels' version as of the last render: it is new whenever they may have
@@ -9644,17 +9788,20 @@ impl Canvas {
                 gpu.queue.submit(std::iter::empty());
             }
         }
+        self.layers_most = self.layers_most.max(self.layers.len());
     }
 
     /// The layers the queued work reads and those it writes (which need their textures and lose
-    /// their compressed copies).
-    fn ops_layers(&self) -> (Vec<LayerId>, Vec<LayerId>) {
+    /// their compressed copies); those strokes only erase or smudge among the written if `erased`.
+    fn ops_layers(&self, erased: bool) -> (Vec<LayerId>, Vec<LayerId>) {
+        let lays = |s: &ActiveStroke| erased || !matches!(s.style.tool, StrokeTool::Erase | StrokeTool::Smudge);
         let (mut read, mut written) = (Vec::new(), Vec::new());
         let contents = |d: &Document, id: LayerId| -> Vec<LayerId> {
             if d.layer(id).is_some_and(|l| l.kind == LayerKind::Group) { d.contents(id) } else { vec![id] }
         };
         for op in &self.ops {
             match op {
+                Op::Commit(s) if !lays(s) => {}
                 Op::Commit(s) => written.push(s.layer),
                 Op::Clear(id, _)
                 | Op::Invert(id, _)
@@ -9697,13 +9844,14 @@ impl Canvas {
                 _ => {}
             }
         }
-        written.extend(self.active.map(|a| a.layer));
+        let active = self.active.filter(lays);
+        written.extend(active.map(|a| a.layer));
         // a stroke into a store and a transform (as far as it moves them) write its planes too
         let moved = self.ops.iter().filter_map(|op| match op {
             Op::TransformBegin(id) | Op::TransformAlso(id) => Some(*id),
             _ => None,
         });
-        let planes: Vec<LayerId> = self.active.map(|a| a.layer).into_iter().chain(moved).collect();
+        let planes: Vec<LayerId> = active.map(|a| a.layer).into_iter().chain(moved).collect();
         written.extend(self.with_planes(&planes).into_iter().skip(planes.len()));
         (read, written)
     }
@@ -10021,6 +10169,7 @@ impl Canvas {
         match self.undo.last_mut() {
             Some(step) if step.made == made && step.selection.is_none() => {
                 step.selection = Some(before);
+                self.keys.step_changed(made);
                 self.set_selection(gpu, coverage);
                 true
             }
@@ -10579,9 +10728,14 @@ impl Canvas {
         if let Some(s) = self.active {
             ids.push(s.layer);
         }
-        let (read, written) = self.ops_layers();
+        let (read, written) = self.ops_layers(true);
+        // (a blank layer only erased or smudged stays so)
+        let laid = self.ops_layers(false).1;
+        let blank: Vec<(LayerId, u64)> =
+            self.blank.iter().filter(|(id, _)| !laid.contains(id)).map(|(id, since)| (*id, *since)).collect();
         self.restore_all(gpu, read, false);
         self.restore_all(gpu, written, true);
+        self.blank.extend(blank);
         let mut added = false;
         // spares cleared before this render's work
         let mut clears: Option<wgpu::CommandEncoder> = None;
@@ -10599,6 +10753,9 @@ impl Canvas {
                 drop(render_pass(encoder, "spare cleared", &view, wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)));
             }
             self.layers.insert(id, LayerGpu { texture, view });
+            if !laid.contains(&id) {
+                self.blank.insert(id, self.steps_made);
+            }
             added = true;
         }
         if let Some(encoder) = clears {
@@ -10836,6 +10993,9 @@ impl Canvas {
     /// once (not a stroke laid again, or catching up, which the renders that show the canvas lay).
     fn render_piece(&mut self, gpu: &Gpu, doc: &mut Document, target: Option<Target<'_>>) -> bool {
         let started = std::time::Instant::now();
+        // (for the stroke's line in the log: see `counted.rs`)
+        self.counting.look();
+        let passes_before = crate::work_said::passes_begun();
         let passed_before = self.rule_passed;
         let waited_before = self.second_waited;
         self.second_afresh = false;
@@ -10865,10 +11025,17 @@ impl Canvas {
         // no more stamps than one upload takes (room left for the predicted tail): the rest wait for
         // a render after this one's
         let most_stamps = self.stamps_at_once.min(Self::stamps_in_a_buffer(device) / 2).max(1);
+        if target.is_some() {
+            self.lay_rested_tip();
+        }
         // (a stroke painting in place laid again from scratch goes back to a mark instead, where it can)
         let ops = without_passing_tips(std::mem::take(&mut self.ops));
         let ops = self.rewound(ops);
         let ops = self.second_rewound(ops);
+        if target.is_some() {
+            self.keep_tips_to_the_gpu(gpu);
+        }
+        let ops = if target.is_some() || self.a_share { self.own_tip_within(ops) } else { ops };
         // a stroke laid again whole as it ends (or from a mark it went back to), in a render that
         // shows the canvas: laid for so long (see `RELAY_AT_ONCE`) and as much as the GPU gets
         // through soon after (see `RELAY_GPU_MS`), in pieces no bigger, the rest left to the
@@ -10897,9 +11064,6 @@ impl Canvas {
         let (in_place_piece, dry_piece) = self.pieces_within(target_shown);
         let cuts = (in_place_piece, most, most.min(dry_most).min(dry_piece));
         let ops = in_pieces(ops, self.full(), cuts, most_stamps);
-        if target.is_some() {
-            self.keep_tips_to_the_gpu(gpu);
-        }
         let ops = self.tips_within(ops, target_shown);
         // paint laid in place, in a render that shows the canvas: what came since the last and some
         // of what waits, within what the GPU gets through in a while (see `PACED_MOST_MS`), the rest
@@ -11542,6 +11706,7 @@ impl Canvas {
                             pass.draw(0..6, 0..count);
                         }
                         drop(pass);
+                        self.count_stamps(&instances, &style);
                     }
                     // a dual brush's paint laid in place: put together again where the second went
                     // (with the paint's next stamps, or before other work: put together again over
@@ -11772,8 +11937,9 @@ impl Canvas {
                     let first = self.undo.iter().position(|s| s.made > since).unwrap_or(self.undo.len());
                     let flips = self.undo.get(first..).is_some_and(|steps| steps.iter().any(|s| s.flip.is_some()));
                     if self.undo.len() - first >= 2 && !flips {
-                        let steps = self.undo.split_off(first);
-                        self.undo.push(collapsed(steps));
+                        let step = collapsed(self.undo.split_off(first));
+                        self.keys.step_changed(step.made);
+                        self.undo.push(step);
                         history_changed = true;
                     }
                 }
@@ -12666,6 +12832,7 @@ impl Canvas {
         if let Some(target) = target {
             self.pass_is(&mut encoder, crate::pass_times::Pass::Display);
             self.pass_frames = self.pass_frames.saturating_add(1);
+            self.counting.frame_shown(target.size);
             // what the glass shows is worked out first: drawn in the display's own pass, a tiled
             // GPU needn't write the whole target out and read it back for a pass of its own
             let shows = |b: &Backdrop<'_>| !(b.regions.is_empty() && b.windows.is_empty()) && b.sigma > 0.0;
@@ -12679,6 +12846,7 @@ impl Canvas {
             let copy =
                 self.copy_for(&shown, traced).filter(|&c| self.copies_ready(gpu, &mut encoder, &mut uniforms, c));
             self.copies.read(copy);
+            self.board_ready(gpu, board::Where::Display, &target, target.to_screen, target.size);
             self.display(device, &mut encoder, &mut uniforms, &target, predicted, glass, copy);
         }
         self.write_uniforms(gpu, &uniforms);
@@ -12687,7 +12855,10 @@ impl Canvas {
         let passed = self.rule_passed.saturating_sub(passed_before);
         crate::slow_model::laid(&gpu.device, (in_place_laid, dry_laid, passed), target_shown && !self.a_share);
         self.passes_sent(gpu, &mut encoder, None);
+        let sending = std::time::Instant::now();
         let sent = gpu.queue.submit([encoder.finish()]);
+        let passes = crate::work_said::passes_begun().wrapping_sub(passes_before);
+        self.counting.render_sent(started, sending, passes);
         self.sent_whole();
         self.strokes_in_a_piece = self.strokes_in_a_piece.max(ended);
         for buffer in uploaded {
@@ -12711,6 +12882,13 @@ impl Canvas {
             || target_shown
             || (relay_laid > 0 && self.relay_sent.is_none());
         let tracked = looked_at.then(|| gpu.sent());
+        // (a frame's: when the GPU is seen done with it is counted for the stroke's line)
+        if target_shown
+            && !self.a_share
+            && let Some(tracked) = tracked.as_ref()
+        {
+            self.counting.frame_sent(tracked.clone(), sending);
+        }
         if let Some(tracked) = tracked.as_ref() {
             if in_place_laid > 0 && self.in_place_sent.is_none() {
                 self.in_place_sent = Some((tracked.clone(), started, in_place_laid));
@@ -14094,13 +14272,16 @@ impl Canvas {
         let mut pixels = Vec::with_capacity(step.pixels.len());
         // what the history's textures hold changes: packing under way reads what they held
         self.history_generation = self.history_generation.wrapping_add(1);
-        for mut s in step.pixels {
+        for s in step.pixels {
             // (a step's pixels kept compressed are back on the GPU by now: see `Canvas::unpacked`)
             let Some(texture) = s.texture().cloned() else {
                 log::error!("an undo step's pixels couldn't be brought back");
                 continue;
             };
+            // (undone or redone, a step made since its layer was blank leaves it so)
+            let blank = self.blank.get(&s.layer).copied().filter(|since| made > *since);
             self.restore_all(gpu, [s.layer], true);
+            self.blank.extend(blank.map(|since| (s.layer, since)));
             let rect = s.rect.intersect(self.full());
             if let Some(layer) = self.layers.get(&s.layer).filter(|_| rect == s.rect && !rect.is_empty()) {
                 // swapped through the scratch texture: the layer's pixels there go into the step's
@@ -14120,7 +14301,6 @@ impl Canvas {
                     size,
                 );
                 gpu.copy_texture_to_texture(encoder, copy_at(scratch, 0, 0), copy_at(&texture, 0, 0), size);
-                s.saved = Arc::default();
                 pixels.push(s);
             } else if let Some(layer) = self.layers.get(&s.layer) {
                 if let Some(current) = self.snapshot(gpu, encoder, s.layer, s.rect) {
@@ -14163,6 +14343,7 @@ impl Canvas {
             self.encode_flip(gpu, encoder, layers, *horizontal);
             self.dirty = self.full();
         }
+        self.keys.step_changed(made);
         Step { made, name, doc: replaced, pixels, selection, flip: step_flip, stores }
     }
 
@@ -14875,6 +15056,7 @@ impl Canvas {
         self.dry_changed(&mut step);
         self.steps_made += 1;
         step.made = self.steps_made;
+        self.keys.step_changed(step.made);
         if step.name.is_none() {
             step.name = self.next_name.take();
         }
@@ -15085,53 +15267,105 @@ impl Canvas {
         main.settle(gpu, encoder, rect, current);
     }
 
-    /// The top level's items composited live while caches are used (from the one holding the
-    /// current layer, or while one's settings are dragged that layer, up to a run of plain items at
-    /// the top: normal, the first not clipped to what is below the run), with every layer in them;
-    /// none while something else is under way (Animation Assist's frames, but those played between
+    /// The items composited live while caches are used, among all there are (see [`top_items`]: the
+    /// top level's, the members of a group of more layers than fit in its place): from the one holding
+    /// the current layer, or while one's settings are dragged that layer (and from any other worked on in
+    /// its group), up to a run of plain items at the top: normal, the first not clipped to what is below
+    /// the run. With a group as one item, a tablet of 6 GB whose layers were all in one held 18 layers
+    /// of 4000 px square, 1.2 GB, on the GPU under a budget of one (#617). None while something else is under way (Animation Assist's frames, but those played between
     /// a background and a foreground frame: see `played_items`; an adjustment, liquify, a
     /// transform, a stroke elsewhere).
     fn live_items(&self, doc: &Document) -> Option<(Vec<LayerId>, std::ops::Range<usize>)> {
         if let Some(a) = doc.animation.as_ref() {
             return self.played_items(doc, a);
         }
-        let tops = doc.members(None);
-        // (a layer whose settings are being dragged in place of the current one: so the caches are
-        // made around it once, and kept while it changes, see `Canvas::settings_dragged`)
-        let mut top = self.dragged.filter(|id| doc.layer(*id).is_some()).unwrap_or_else(|| doc.current());
-        if doc.layer(top).is_some_and(|l| l.kind == LayerKind::Mask) {
-            top = doc.layer(top)?.parent?;
-        }
-        for _ in 0..doc.layers().len() {
-            match doc.group_of(top) {
-                Some(g) => top = g,
-                None => break,
-            }
-        }
-        let mut start = tops.iter().position(|t| *t == top)?;
-        // a layer clipped to another composites with it, in their clipping group
-        if let Some(base) = doc.clip_base(top).filter(|_| doc.layer(top).is_some_and(|l| l.kind == LayerKind::Paint)) {
-            start = tops.iter().position(|t| *t == base).unwrap_or(start);
-        }
-        let layer = |i: usize| tops.get(i).and_then(|t| doc.layer(*t));
-        let mut end = tops.len();
-        while end > start + 1 && tops.get(end - 1).is_some_and(|t| plain(doc, *t)) {
-            end -= 1;
-        }
-        while end < tops.len() && layer(end).is_some_and(|l| l.clipped) {
-            end += 1;
-        }
-        let live: HashSet<LayerId> = tops.get(start..end)?.iter().flat_map(|t| item_layers(doc, *t)).collect();
+        // a group of more layers than fit is taken a member at a time; one that fits stays whole, so
+        // that another of its layers chosen remakes nothing
+        let fit = if self.whole_groups {
+            usize::MAX
+        } else if self.picture_only {
+            0
+        } else {
+            most_resident(self.resident_budget, self.width, self.height)
+        };
+        let tops = top_items(doc, fit);
         // what is being worked on (a stroke, a smudge, a transform or adjustment, a held edit)
-        // must be among them
-        let worked = self
+        // must be among the live ones
+        let worked: Vec<LayerId> = self
             .active
             .map(|a| a.layer)
             .into_iter()
             .chain(self.smudge.as_ref().map(|s| s.layer))
             .chain(self.transforming.iter().chain(&self.transform_more).map(|t| t.layer))
             .chain(self.held.as_ref().map(|h| h.layer))
-            .chain(self.fill_preview.filter(|_| self.selection.is_some()).map(|f| f.layer));
+            .chain(self.fill_preview.filter(|_| self.selection.is_some()).map(|f| f.layer))
+            .collect();
+        if self.picture_only {
+            let all = tops.len();
+            return worked.is_empty().then_some((tops, all..all));
+        }
+        // (a layer whose settings are being dragged in place of the current one: so the caches are
+        // made around it once, and kept while it changes, see `Canvas::settings_dragged`)
+        let mut top = self.dragged.filter(|id| doc.layer(*id).is_some()).unwrap_or_else(|| doc.current());
+        if doc.layer(top).is_some_and(|l| l.kind == LayerKind::Mask) {
+            top = doc.layer(top)?.parent?;
+        }
+        // which item holds a layer: itself, or the group it is in that composites as one
+        let item_of = |id: LayerId| {
+            let mask = doc.layer(id).filter(|l| l.kind == LayerKind::Mask);
+            let mut at = mask.and_then(|m| m.parent).unwrap_or(id);
+            for _ in 0..doc.layers().len() {
+                if let Some(i) = tops.iter().position(|t| *t == at) {
+                    return Some(i);
+                }
+                at = doc.group_of(at)?;
+            }
+            None
+        };
+        let (mut start, mut last) = match item_of(top) {
+            Some(i) => (i, i),
+            // a group chosen whose members composite in its place: the uppermost of them (and, below,
+            // those worked on)
+            None => {
+                let inside = |t: &LayerId| doc.is_inside(*t, top);
+                let i = tops.iter().rposition(inside).or_else(|| tops.len().checked_sub(1))?;
+                (i, i)
+            }
+        };
+        // others worked on in the same group as the current layer (a group moved whole)
+        let outermost = |id: LayerId| {
+            let mut at = id;
+            for _ in 0..doc.layers().len() {
+                match doc.group_of(at) {
+                    Some(g) => at = g,
+                    None => break,
+                }
+            }
+            at
+        };
+        for &id in &worked {
+            if outermost(id) == outermost(top)
+                && let Some(i) = item_of(id)
+            {
+                (start, last) = (start.min(i), last.max(i));
+            }
+        }
+        // a layer clipped to another composites with it, in their clipping group
+        let first = tops.get(start).copied()?;
+        if let Some(base) =
+            doc.clip_base(first).filter(|_| doc.layer(first).is_some_and(|l| l.kind == LayerKind::Paint))
+        {
+            start = tops.iter().position(|t| *t == base).unwrap_or(start);
+        }
+        let layer = |i: usize| tops.get(i).and_then(|t| doc.layer(*t));
+        let mut end = tops.len();
+        while end > last + 1 && tops.get(end - 1).is_some_and(|t| plain(doc, *t)) {
+            end -= 1;
+        }
+        while end < tops.len() && layer(end).is_some_and(|l| l.clipped) {
+            end += 1;
+        }
+        let live: HashSet<LayerId> = tops.get(start..end)?.iter().flat_map(|t| item_layers(doc, *t)).collect();
         if worked.into_iter().any(|id| !live.contains(&id)) {
             return None;
         }
@@ -15229,6 +15463,8 @@ impl Canvas {
             // (on a device of little memory, with no second textures of their own)
             let paired = !self.low_memory();
             let (width, height) = (self.width, self.height);
+            // (a picture alone has nothing above what is worked on)
+            let above = if self.picture_only { (1, 1) } else { (width, height) };
             Caches {
                 live: Vec::new(),
                 live_layers: HashSet::new(),
@@ -15236,7 +15472,7 @@ impl Canvas {
                 below_items: Vec::new(),
                 // nothing matches until made
                 below_key: !below_key,
-                above: CachePicture::new(gpu, "above", width, height, paired),
+                above: CachePicture::new(gpu, "above", above.0, above.1, paired && !self.picture_only),
                 above_items: Vec::new(),
                 above_key: !above_key,
             }
@@ -16089,6 +16325,7 @@ impl Canvas {
         *wet = UniformData::default();
         self.passes_given = 0;
         self.pieces_sent = self.pieces_sent.wrapping_add(1);
+        self.counting.said.submissions = self.counting.said.submissions.saturating_add(1);
         // (taken to the render's end where no most is set: for tests, as before there was one)
         if self.rule_lists_at_once == u64::MAX {
             self.wait_if_paced(gpu, sent, at, false);
@@ -16224,13 +16461,16 @@ impl Canvas {
             return;
         }
         log::info!(
-            "caches remade in {} ms over {} renders: {} items (at most {} a part), {} layers brought back in {} ms",
+            "caches remade in {} ms over {} renders: {} items (at most {} a part), {} layers brought back in {} ms; \
+             at most {} layers on the GPU at once so far, room for {}",
             r.started.elapsed().as_millis(),
             r.slices,
             r.below_items.len() + r.above_items.len(),
             r.largest_part,
             r.restored,
-            r.restoring.as_millis()
+            r.restoring.as_millis(),
+            self.most_layers_held(),
+            self.most_resident()
         );
         self.last_remake = Some(RemakeStats { renders: r.slices, largest_part: r.largest_part });
         // made: they are the caches, and the whole picture is composited again around them
@@ -16284,7 +16524,15 @@ impl Canvas {
         self.pictures.insert(id, ready.pictures);
         // new pixels, as an upload's: saved next (a canvas made from its files forgets this)
         self.touched(id);
+        self.note_blank(id);
         self.invalidate();
+    }
+
+    /// Layer `id` was just read: noted as blank if its compressed copy says it holds nothing.
+    fn note_blank(&mut self, id: LayerId) {
+        if self.parked.get(&id).is_some_and(|p| p.rect.is_none()) {
+            self.blank.insert(id, self.steps_made);
+        }
     }
 
     /// The most uniform slots `op` takes in a render (among `ops`, the render's work): a liquify
@@ -17101,6 +17349,9 @@ impl Canvas {
             pass.draw(0..6, 0..predicted.end - predicted.start);
         }
 
+        // the pictures laid round the canvas and over it
+        self.board.draw(&mut pass, board::Where::Display);
+
         // the brush cursor's outline, on the window's own view: each of its pixels 1 - v² of what
         // the canvas shows there (see `fs_cursor`)
         let outline = self.cursor_outline.as_ref().filter(|o| target.traced && !o.segments.is_empty());
@@ -17309,6 +17560,7 @@ impl Canvas {
             convert: target.convert,
             lut: target.lut.map(|l| l.id),
             look: target.look,
+            board: self.board.id(),
         };
         // the scene as drawn last still shows where the glass is: kept (another's scene never is)
         let reach = (radius + 2.0) * k;
@@ -17344,6 +17596,9 @@ impl Canvas {
         let copy = self
             .copy_for(&display_uniform, traced || other.is_some())
             .filter(|&c| self.copies_ready(gpu, encoder, uniforms, c));
+        if other.is_none() {
+            self.board_ready(gpu, board::Where::Panels, target, target.to_screen.then(shrink), size);
+        }
         let Some(small) = self.backdrop.as_ref() else { return (k, true) };
         let Pipelines { display_pipeline_layout, backdrop_module, .. } = &*self.pipelines;
         let kept = self.pipelines.cache.as_ref();
@@ -17415,6 +17670,7 @@ impl Canvas {
                 pass.set_bind_group(2, &lut.bind, &[]);
             }
             pass.draw(0..6, 0..1);
+            self.board.draw(&mut pass, board::Where::Panels);
         }
         // blurred across, then down
         for (from, to, step) in
@@ -17478,6 +17734,7 @@ impl Canvas {
                 convert: target.convert,
                 lut: target.lut.map(|l| l.id),
                 look: target.look,
+                board: self.board.id(),
             },
             origin,
         };
@@ -17511,6 +17768,7 @@ impl Canvas {
             Some(c) => (Average::Copies { blend: c.1 }, display_uniform.reading(canvas_size, c)),
             None => (display_uniform.average(canvas_size), display_uniform),
         };
+        self.board_ready(gpu, board::Where::Windows, target, target.to_screen.then(there), size);
         let blur = self.screen.blur.get(&target.format)?;
         let w = self.windows_glass.as_mut()?;
         let shown_by = (target.format, target.lut.is_some());
@@ -17530,6 +17788,7 @@ impl Canvas {
                 pass.set_bind_group(2, &lut.bind, &[]);
             }
             pass.draw(0..6, 0..1);
+            self.board.draw(&mut pass, board::Where::Windows);
         }
         // blurred across, then down
         for (from, to, step) in [
@@ -17974,6 +18233,9 @@ impl Canvas {
         let offset = rect
             .map_or(0, |r| (u64::from(r.y0.max(0) as u32) * u64::from(self.width) + u64::from(r.x0.max(0) as u32)) * 4);
         self.put_layer_pixels(gpu, id, rect, rgba, offset, self.width * 4);
+        if rect.is_none() {
+            self.blank.insert(id, self.steps_made);
+        }
         Ok(())
     }
 
@@ -19900,7 +20162,9 @@ impl Canvas {
         // (a frame that waited for the GPU to get through the one before finds it done, however
         // long it took: it fell behind all the same)
         let waited = std::mem::take(&mut self.waited_for_gpu);
-        if gpu.finished(&sent) && !waited {
+        let kept_up = gpu.finished(&sent) && !waited;
+        self.own_tip_kept_to_the_gpu(kept_up);
+        if kept_up {
             self.tip_ceiling = self.tip_ceiling.saturating_add(self.tip_ceiling / 500).min(ever);
             let most = (self.tip_ceiling / 4 * 3).max(TIP_WORK_LEAST);
             self.tip_work = self.tip_work.saturating_add(self.tip_work / 16).min(most).max(TIP_WORK_LEAST);
@@ -19918,7 +20182,8 @@ impl Canvas {
     /// none of the tips of a stroke painting in place is laid where the work doesn't cover that.
     /// What a tip laid in place keeps is then kept only where what is left of it writes.
     fn tips_within(&mut self, ops: Vec<Op>, shown: bool) -> Vec<Op> {
-        if !shown {
+        // (a stroke's own tip is laid on to the pen, thinner where it must be: see `tip_pace.rs`)
+        if !shown || self.shows_own_tip() {
             return ops;
         }
         let (mut given, mut laid) = (0u64, 0u64);
@@ -20054,7 +20319,9 @@ impl Canvas {
 /// one that never reached the screen is work for nothing. Behind with a fast stroke, a frame has
 /// a tip for every input event since the last, and drawing them all left it further behind. A
 /// dual brush's tip puts its second's after its own and takes it off first, so each comes off
-/// where it was just put.
+/// where it was just put. One that a render cut into pieces and left for the next comes out too, as
+/// does what is left of one it laid in part: known only in one piece, each tip of a smoothed 229 px
+/// brush on a phone was laid whole once another had taken its place, the stroke seconds behind.
 fn without_passing_tips(ops: Vec<Op>) -> Vec<Op> {
     let mut kept: Vec<Op> = Vec::with_capacity(ops.len());
     for op in ops {
@@ -20079,6 +20346,29 @@ fn without_passing_tips(ops: Vec<Op>) -> Vec<Op> {
         {
             kept.truncate(kept.len() - 1);
             continue;
+        }
+        // one a render cut into pieces and left, all of it or (what it covers put aside by then) the
+        // rest of it
+        let of_second = match &op {
+            Op::Untip(_) => Some(false),
+            Op::UntipSecond(_) => Some(true),
+            _ => None,
+        };
+        if let Some(of_second) = of_second {
+            let piece = |op: &&Op| matches!(op, Op::Stamps { tip: true, second, .. } if *second == of_second);
+            let from = kept.len() - kept.iter().rev().take_while(piece).count();
+            let saved = match (&op, kept.get(..from)) {
+                (Op::Untip(rect), Some([.., Op::SaveTip(saved)])) => saved == rect,
+                (Op::UntipSecond(rect), Some([.., Op::SaveSecondTip(saved)])) => saved == rect,
+                _ => false,
+            };
+            if saved {
+                kept.truncate(from - 1);
+                continue;
+            }
+            if from == 0 {
+                kept.clear();
+            }
         }
         kept.push(op);
     }
@@ -20836,6 +21126,33 @@ fn group_levels(doc: &Document) -> usize {
     }
     let alone = doc.layers().iter().filter(|l| l.kind == LayerKind::Group && !l.passes_through());
     alone.map(|l| doc.depth(l.id) + 1).max().unwrap_or(0)
+}
+
+/// The items the composite draws, bottom up: the top level's, and in place of a group that passes
+/// through and shows more than `fit` layers its members, at any depth, as they composite straight
+/// onto what is below it one after another (see [`Canvas::composite_items`]), so each can be brought
+/// back, cached and let go on its own. A group hidden, or left out while another layer is shown
+/// alone, stays as it is (it draws nothing). With Animation Assist on the top level's alone: each is
+/// a frame.
+fn top_items(doc: &Document, fit: usize) -> Vec<LayerId> {
+    fn open(doc: &Document, items: Vec<LayerId>, fit: usize, out: &mut Vec<LayerId>) {
+        for id in items {
+            let opens = doc.layer(id).is_some_and(|l| l.passes_through() && l.visible) && !doc.soloed_out(id);
+            let has = |id: &LayerId| doc.layer(*id).is_some_and(|l| l.kind != LayerKind::Group);
+            if opens && shown_item_layers(doc, id).iter().filter(|id| has(id)).count() > fit {
+                open(doc, doc.members(Some(id)), fit, out);
+            } else {
+                out.push(id);
+            }
+        }
+    }
+    let tops = doc.members(None);
+    if doc.animation.is_some() {
+        return tops;
+    }
+    let mut items = Vec::with_capacity(tops.len());
+    open(doc, tops, fit, &mut items);
+    items
 }
 
 /// Whether item `id` composited over transparency, then over what is below, shows as it does
@@ -21639,6 +21956,7 @@ fn render_pass<'e>(
     view: &wgpu::TextureView,
     load: wgpu::LoadOp<wgpu::Color>,
 ) -> wgpu::RenderPass<'e> {
+    crate::work_said::pass_begun();
     encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some(label),
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -23362,6 +23680,66 @@ mod tests {
         assert_eq!(fragments.rule_in_fragments_checked(), Some(true));
         assert_eq!(blank.rule_in_fragments_checked(), Some(false));
         assert_eq!(full.rule_in_fragments_checked(), None, "a full GPU has no need of the check");
+        for gpu in [&full, &fragments, &blank] {
+            assert_eq!(gpu.errors(), 0);
+        }
+    }
+
+    /// A GPU without compute passes lays wet paint and dry paint laid in place in fragment passes,
+    /// which its check finds laying them. One whose fragment passes lay nothing in place (as a moto
+    /// g56's PowerVR left every pencil, paint and gouache stroke) still paints those strokes: its
+    /// check finds them empty, and they are laid dry by the plain pass, over about as many pixels.
+    #[test]
+    fn a_gpu_whose_fragment_passes_lay_nothing_in_place_still_paints_wet_and_pencil_strokes() {
+        use procraft_engine::geom::Vec2;
+        let (Ok(full), Ok(fragments), Ok(blank)) = (Gpu::headless(), Gpu::headless(), Gpu::headless()) else {
+            return;
+        };
+        if !(full.computes() && full.draws_half_floats()) {
+            return eprintln!("skipped: no full GPU");
+        }
+        fragments.emulate_window_fault(WindowFault::ComputeIdle);
+        blank.emulate_window_fault(WindowFault::ComputeIdle);
+        blank.emulate_place_fault(crate::PlaceFault::Blank);
+        let stamps: Vec<Stamp> = (0..24)
+            .map(|i| Stamp {
+                time_ms: 15.0 * f64::from(i),
+                distance: 6.0 * i as f32,
+                ..Stamp::round(Vec2::new(-4.0 + 7.0 * i as f32, 12.0 + 3.8 * i as f32), 10.0, 0.5 + 0.02 * i as f32)
+            })
+            .collect();
+        let wet = StrokeStyle {
+            wet_pull: Some(0.6),
+            load: 0.6,
+            dilution: 0.3,
+            hardness: 0.4,
+            ..StrokeStyle::new(StrokeTool::Paint, [0.15, 0.2, 0.7], 1.0)
+        };
+        let untouched = patches(150, 110);
+        for (name, style) in [
+            ("laid in place", StrokeStyle { laid_in_place: true, mixes: true, ..wet.dry() }),
+            ("wet", wet),
+            ("wet, modulated", StrokeStyle { rendering: Rendering::Gradual, ..wet }),
+        ] {
+            let on_full = stroked(&full, style, &stamps, None);
+            let in_fragments = stroked(&fragments, style, &stamps, None);
+            let on_blank = stroked(&blank, style, &stamps, None);
+            let (_, changed_full) = differ(&untouched, &on_full);
+            let (_, changed) = differ(&untouched, &on_blank);
+            let (_, changed_fragments) = differ(&untouched, &in_fragments);
+            let (most_fragments, _) = differ(&on_full, &in_fragments);
+            eprintln!(
+                "{name}: {changed} channels changed where the fragment passes lay nothing in place, {changed_full} on \
+                 a full GPU, {changed_fragments} in fragment passes ({most_fragments} apart at most)"
+            );
+            assert!(changed_full > 1000, "{name}: a full GPU changed {changed_full}");
+            assert!(changed * 2 >= changed_full, "{name}: {changed} of {changed_full} changed");
+            assert!(changed_fragments * 5 >= changed_full * 4, "{name}: {changed_fragments} of {changed_full} changed");
+            assert!(most_fragments <= 32, "{name}: in fragment passes, {most_fragments} apart");
+        }
+        assert_eq!(fragments.in_place_checked(), Some(true));
+        assert_eq!(blank.in_place_checked(), Some(false));
+        assert_eq!(full.in_place_checked(), None, "a full GPU has no need of the check");
         for gpu in [&full, &fragments, &blank] {
             assert_eq!(gpu.errors(), 0);
         }

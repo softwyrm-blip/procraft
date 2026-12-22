@@ -51,6 +51,9 @@ val sharedFromApp = listOf(
     "io/github/artcraftandroid/procraft/canvas/SystemFolders.kt",
     "io/github/artcraftandroid/procraft/canvas/AndroidPluginPlatform.kt",
     "io/github/artcraftandroid/procraft/canvas/PluginFilePicks.kt",
+    "io/github/artcraftandroid/procraft/canvas/PluginFileHands.kt",
+    // the row of small buttons of a plugin's panel
+    "io/github/artcraftandroid/procraft/ui/PanelButtons.kt",
     "io/github/artcraftandroid/procraft/ui/PluginBadges.kt",
     // the picture of a panel a plugin draws itself, and where a ring panel's colours and brushes sit
     "io/github/artcraftandroid/procraft/ui/DrawnPanel.kt",
@@ -59,6 +62,7 @@ val sharedFromApp = listOf(
     "io/github/artcraftandroid/procraft/ui/WebPanel.kt",
     // the plugin store's state (Browse, a plugin's page, its downloads) and its README's blocks drawn
     "io/github/artcraftandroid/procraft/canvas/PluginBrowse.kt",
+    "io/github/artcraftandroid/procraft/canvas/StorePictures.kt",
     "io/github/artcraftandroid/procraft/ui/ReadmeView.kt",
     // the strokes' sound a plugin makes, played on a thread of its own
     "io/github/artcraftandroid/procraft/canvas/StrokeSound.kt",

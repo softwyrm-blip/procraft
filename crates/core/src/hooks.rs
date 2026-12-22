@@ -446,6 +446,16 @@ impl Hooks {
             || self.held_on("panels.stay_open")
     }
 
+    /// Whether a plugin has the pictures laid round the canvas show.
+    pub(crate) fn pictures_shown(&self) -> bool {
+        self.held_on("pictures.shown")
+    }
+
+    /// Whether a plugin has the eyedropper read them where they lie.
+    pub(crate) fn picks_pictures(&self) -> bool {
+        self.held_on("eyedropper.pictures")
+    }
+
     /// The clear hook: whether the interface keeps clear of the status bar and the screen's cutouts
     /// (a camera's), rather than taking the whole window.
     pub(crate) fn keep_clear(&self) -> bool {
@@ -1102,6 +1112,31 @@ impl Hooks {
         found
     }
 
+    /// The version 2 plugins on that are still starting (just turned on, or as the app starts) and
+    /// whose manifest has a brush engine reading files whose names end `ending` (any for none), its
+    /// engines not yet on: what an import of such a file waits for, so that the file goes to the
+    /// engine and not only through the app's own reading.
+    pub(crate) fn engines_starting(&self, ending: Option<&str>) -> Vec<Arc<crate::plugin_host::HostShared>> {
+        let mut hosts = self.v2_hosts();
+        hosts.retain(|h| {
+            let reads = h.store.as_deref().is_some_and(|store| {
+                crate::plugin_file::read_brush_engines(store, &h.id, &h.version)
+                    .iter()
+                    .any(|e| ending.is_none_or(|x| e.accepts.iter().any(|a| a == x)))
+            });
+            reads && self.still_starting(h)
+        });
+        hosts
+    }
+
+    /// Whether version 2 plugin `host` (one [`Hooks::engines_starting`] gave) is still starting:
+    /// still the one running, not settled, and its brush engines not on yet.
+    pub(crate) fn still_starting(&self, host: &Arc<crate::plugin_host::HostShared>) -> bool {
+        let running = self.v2_host(&host.id).is_some_and(|r| Arc::ptr_eq(&r, host));
+        let engines_on = self.working().on.iter().any(|p| p.id == host.id && !p.brush_engines.is_empty());
+        running && !engines_on && !host.idle()
+    }
+
     /// What brush engine `key` (`<id>.<key>`) is called, if its plugin is on.
     pub(crate) fn engine_label(&self, key: &str) -> Option<String> {
         let working = self.working();
@@ -1521,6 +1556,7 @@ impl CanvasSession {
         let look = hooks.view_look();
         let dim = hooks.view_dim_others();
         let smooth = hooks.view_smooth();
+        let (pictures, picks_pictures) = (hooks.pictures_shown(), hooks.picks_pictures());
         lap.mark("view");
         let sets = plugins.brush_sets();
         lap.mark("brush sets");
@@ -1575,6 +1611,11 @@ impl CanvasSession {
         }
         if st.plugin_surround != surround {
             st.plugin_surround = surround;
+            changed = true;
+        }
+        st.board.picks = picks_pictures;
+        if st.board.on != pictures {
+            st.board.on = pictures;
             changed = true;
         }
         let id = |p: &Option<Arc<crate::surround::SurroundPicture>>| p.as_ref().map(|p| p.id);

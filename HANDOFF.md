@@ -14,7 +14,7 @@
 - 安装包文件名：`procraft-theme-<版本>-arm64.apk`，约 318 MB，仅安卓 arm64
 - 改版版本号规则：上游 `X.Y.Z-xxx` → 改版 `X.Y.Z-theme.<rev>`，rev 取 `(运行号-1) % 98 + 1`，versionCode 随 rev 增大
 - **最新发布**：见文末最新一节（截至 2026-12-21 下午为 `theme-0.0.9-theme.34-34`，`update.json` 已指向 34；含六主题：奶油玫瑰 / 铃兰蓝 / 抹茶奶绿 / 蜜桃乌龙 / 香芋奶盖 / 彩虹雪酪，以及汉化、内置更新、笔刷收藏、对比度自检等）
-- 主题对比度自检：`python tools/theme_contrast.py`（六主题共 138 项，0 failed 才算过；改 `Theme.kt` 颜色后务必先跑它）
+- 主题对比度自检：`python tools/theme_contrast.py`（六主题共 150 项，0 failed 才算过；改 `Theme.kt` 颜色后务必先跑它）
 - 上游文档：`README.md`、`docs/plugins.md`、`docs/icons/STYLE_GUIDE.md`；翻译检查工具 `python tools/check_i18n.py --catalog --complete`
 
 ## 1. 现在有哪些改动（按提交顺序）
@@ -255,3 +255,12 @@
    - zh-Hans 新增词条：`Layer Mask` → `图层蒙版`、`New group` → `新建组`、`Page {0}` → `第 {0} 页`（`Layer {0}`、`Frame {0}` 原已有）。其他语言目录暂缺这三条时回退英文，与主题名等 fork 专有文案现状一致。
    - 新增 Rust 单元测试 `only_default_layer_names_are_localized`，覆盖默认名识别与用户自命名不误伤。验证：`cargo fmt --check` 通过；定向 Rust 测试 `only_default_layer_names_are_localized` 通过（本机内存有限，需 `CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0 CARGO_PROFILE_TEST_DEBUG=0` 低内存参数，否则编译 `procraft-core` 测试会被 OOM 杀掉）；`python3 tools/check_i18n.py --base HEAD --check-existing` 通过；`check_i18n.py --catalog --complete` 中 zh-Hans 无 missing/unknown（完整检查仍因其他语言缺 fork 专有文案而非零退出，非本次引入）。
    - 已随 Theme APK run 34 发布为 `theme-0.0.9-theme.34-34`（2026-12-21 下午），`update.json` 已指向 `0.0.9-theme.34`；旧 run 26 仍在排队，未受影响。
+
+25. **合并上游 41 个提交 + 取色状态指示修复（2026-12-22，Muse；主人批准一起更新）**
+   - **主人报告的 bug**：主题下看不明显侧栏 modify/取色小方框何时开启。根因是 `Chrome.kt` 原先只在 `vm.modifyLit` 时把 22.5dp 方框的 2.4dp 描边从 `Pc.SideGlyph`（即各主题柔和同色系的 `BarGlyph`）换成 `Pc.Accent`；官方灰框变蓝框很明显，但六主题浅/深色的未开启描边与强调色都太接近（香芋奶盖、彩虹雪酪尤其明显）。
+   - **修复（主人看过六主题浅/深实际大小预览后批准）**：新增 `modifyButtonPaint(lit)` 统一决定画法——lit 时整个方框实心填充 `Pc.Accent`，未 lit 时保持 `Pc.SideGlyph` 空心描边。状态改由“实心 vs 空心”承载，不再只靠相近描边色区分；`modifyLit` 表示其他 modify 功能时实心“点亮”语义同样成立。未改笔压/绘画手感，未新增主题。
+   - **回归检查**：`SideBarLookTest.theModifySquareIsFilledWhileLitAndHollowWhileNot` 遍历六主题×浅/深，断言 lit 必填充、未 lit 必空心及对应颜色；`tools/theme_contrast.py` 新增每主题每明暗一项 `Modify lit fill on SideBar`，总检查由 138 增至 **150 项**。
+   - **上游合并**：合入 `upstream/main` 至 `2c47a2b6`，共 41 个提交（官方尚无新 Release，版本仍为 `0.0.9-beta`）。主要内容：笔刷/GPU 性能与慢 GPU 跟笔修复、内存上限与大图层组分批合成、撤销历史存储大幅缩小、插件参考图/文件与小按钮、Krita brushes 升级为 Krita tools、插件商店搜索/复制链接/支持作者/README 图片、悬停笔刷光标小尺寸可见性、液化与参考图裁剪崩溃修复等。
+   - **冲突处理（4 个文件）**：`simplified_chinese.rs` 保留双方新增词条（`a year ago` 与 `add picture`）；`plugins/ibis-brushes/manifest.json` 保留 fork 的 zh-Hans `built in, no need to attach` 与上游新增的二维码图片缺失说明；`ibis-brushes.craft-plugin` 采用上游新 `plugin.wasm`/README/图片资源，只把合并后的 locales 重新打进包（manifest 与上游包内 manifest 一致）；`sources.txt` 的 ibis 摘要按合并后源码重新计算。其余文件自动合并，六主题、简体中文、应用内更新、笔刷收藏、默认图层名汉化、构建防覆盖/签名 fail-closed 均保留。
+   - **简体中文补齐**：上游插件商店新增 `Copy link`、`Link copied`、`Support the author` 三条且各语言目录均未译，已补 `复制链接`、`链接已复制`、`支持作者`。`check_i18n.py --catalog --complete` 中 zh-Hans 无 missing/unknown（完整检查仍因其他语言缺 fork 专有文案而非零退出，非本次引入）。
+   - **验证与发布**：`theme_contrast.py` 150 项 0 failed、0 warnings；`cargo fmt --check` 通过；本地无 Java，Android 单元测试靠 CI。Rust 定向测试与 Theme APK 发布结果见本节后续更新。

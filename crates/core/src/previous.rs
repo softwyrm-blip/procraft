@@ -32,10 +32,18 @@ const RESTORING: &str = "previous.restoring";
 const NOTE: &str = "kept.txt";
 /// The artwork's document, in its folder and in the kept version's.
 const DOCUMENT: &str = "artwork.json";
-/// What the folder holds that no version is made of: the time-lapse (it only grows), the kept
-/// version and those being made, and what a save writes beside its place before it goes there.
+/// What the folder holds that no version is made of: the time-lapse (it only grows), the undo history
+/// (its files never change, and stay while a version's document names them: see
+/// `project/history_file.rs`), the kept version and those being made, and what a save writes beside
+/// its place before it goes there.
 fn left_out(name: &str) -> bool {
-    name == "timelapse" || name == FOLDER || name.starts_with("previous.") || name.ends_with(".tmp")
+    use crate::project::history_file;
+    name == "timelapse"
+        || name == history_file::FOLDER
+        || name == history_file::OLD_FILE
+        || name == FOLDER
+        || name.starts_with("previous.")
+        || name.ends_with(".tmp")
 }
 
 /// What a session's `previous_due` holds: no version due to be kept by the next save, or one due
@@ -191,7 +199,7 @@ fn mirror(from: &Path, to: &Path, top: bool) -> io::Result<()> {
 /// `project.rs`).
 fn linked(path: &Path) -> bool {
     let in_layers = path.parent().and_then(Path::file_name).is_some_and(|p| p == "layers");
-    in_layers && path.extension().is_some_and(|e| e == "png" || e == "outside")
+    in_layers && path.extension().is_some_and(|e| e == "png" || e == "outside" || e == crate::board::PICTURE)
 }
 
 /// The files under `dir` (as paths from it, `at` the folder looked in so far), into `files`.

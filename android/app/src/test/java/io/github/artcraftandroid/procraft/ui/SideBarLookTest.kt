@@ -74,6 +74,24 @@ class SideBarLookTest {
     }
 
     @Test
+    fun theModifySquareIsFilledWhileLitAndHollowWhileNot() {
+        for (theme in PcTheme.entries) {
+            Pc.theme = theme
+            for (light in listOf(false, true)) {
+                Pc.light = light
+                val lit = modifyButtonPaint(lit = true)
+                val unlit = modifyButtonPaint(lit = false)
+                // The state must not rest on the accent and glyph tints being distinguishable:
+                // those are deliberately close in every theme, so lit fills the square instead.
+                assertTrue("$theme light $light lit", lit.filled)
+                assertTrue("$theme light $light unlit", !unlit.filled)
+                assertEquals("$theme light $light lit colour", Pc.Accent, lit.color)
+                assertEquals("$theme light $light unlit colour", Pc.SideGlyph, unlit.color)
+            }
+        }
+    }
+
+    @Test
     fun theLightBarsAndTracksReadOverWhite() {
         for (theme in PcTheme.entries) {
             Pc.theme = theme

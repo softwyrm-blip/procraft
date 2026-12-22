@@ -43,6 +43,9 @@ impl State {
         // the second display's own density isn't known: crisp once a pixel covers more
         let crisp_from = self.crisp_from(1.0);
         let (Some(canvas), Some(gpu)) = (self.canvas.as_mut(), self.gpu.as_ref()) else { return };
+        // (the art alone: what is laid round it is for the one drawing)
+        canvas.set_board(None, None);
+        canvas.set_board_marks(gpu, &[]);
         let to_screen = procraft_engine::view::View::fit((self.doc.width(), self.doc.height()), size).to_screen();
         let convert = colours_to(self.doc.profile, screen);
         let key = crate::colour::table_key(&self.doc, screen);
@@ -97,6 +100,12 @@ impl State {
     fn stripes_due(&self) -> Instant {
         let pixel = 1.0 / (STRIPE_SPEED_PT * self.display_scale.max(0.5));
         Instant::now() + Duration::from_secs_f32(pixel.clamp(1.0 / 240.0, 0.1))
+    }
+
+    /// A frame showed the artwork: counted, and it is opening no more.
+    fn showed(&mut self) {
+        self.frames += 1;
+        self.opening = None;
     }
 
     /// Draws a frame into `view` (`format`, `size` window pixels, its colours shown in `screen`):
@@ -167,6 +176,9 @@ impl State {
             // the line where the selection fades out, while its feathering is dragged
             canvas.set_selection_edge(self.feather_edge && self.selection.is_some() && self.transform.is_none());
         }
+        // the pictures laid round the canvas, and the box they are arranged by
+        let reading = self.show_board(screen);
+        let arranging = self.arranges();
         // while a transform is open the selection shows no bands: its box shows what moves
         let banded = self.transform.is_none();
         // what filter layers run, before they are drawn
@@ -182,11 +194,11 @@ impl State {
             }
             self.scene_selection_look(look);
             self.render_scene(view, format, size, convert);
-            self.frames += 1;
+            self.showed();
         } else if self.sphere.is_some() {
             let convert = colours_to(self.doc.profile, screen);
             self.render_sphere(view, format, size, convert);
-            self.frames += 1;
+            self.showed();
         } else if let (shown_look, Some(canvas), Some(gpu), Some(to_screen)) =
             (self.shown_look(), self.canvas.as_mut(), self.gpu.as_ref(), to_screen)
         {
@@ -196,8 +208,10 @@ impl State {
             canvas.set_dim_others(self.plugin_dim);
             // and the picture round it, likewise
             crate::surround::put_on(canvas, gpu, self.surround_picture.as_deref());
-            // the brush cursor's outline as last told (sent again only when it changed)
-            canvas.set_cursor_outline(gpu, &self.cursor_outline.0, self.cursor_outline.1);
+            // the brush cursor's outline as last told (sent again only when it changed), while the
+            // touches paint
+            let outline = if arranging { &[][..] } else { &self.cursor_outline.0 };
+            canvas.set_cursor_outline(gpu, outline, self.cursor_outline.1);
             let s = self.display_scale;
             // the bands over what is not selected drift, so they keep drawing
             let look = canvas_selection.filter(|_| canvas.has_selection() && banded);
@@ -251,10 +265,15 @@ impl State {
             // caches still being remade: another frame soon, and the artwork isn't shown yet
             let busy = canvas.busy();
             let packing = canvas.packing();
+            let tip_rests = canvas.tip_rests_at();
             if canvas.wants_frame() {
                 self.needs_frame = true;
             } else if animating {
                 self.frame_due = Some(self.stripes_due());
+            }
+            // (a stroke's end laid with fewer of its stamps, the GPU behind: all of them once the pen rests)
+            if let Some(rests) = tip_rests {
+                self.frame_due = Some(self.frame_due.map_or(rests, |due| due.min(rests)));
             }
             // the history's older steps being packed off the GPU by a thread of their own: looked
             // at again in a while (see `State::look_at_packing`), not by a frame each refresh,
@@ -264,7 +283,7 @@ impl State {
             // counted only when the canvas was drawn, so a first frame means the artwork shows (and
             // its opening didn't end the app)
             if !busy {
-                self.frames += 1;
+                self.showed();
                 if let Some(mark) = self.open_mark.take() {
                     // (its file written off the frame's thread; on it if no thread can be made)
                     let _ = std::thread::Builder::new().name("open mark".into()).spawn(move || drop(mark));
@@ -272,6 +291,9 @@ impl State {
             }
         }
         self.heed_filter_run();
+        if reading {
+            self.board_frame_due();
+        }
         // a time-lapse frame asked for: taken once this frame has laid what it waited for (a model
         // or the pad as a sphere lays the canvas only as a read does: taken at once)
         let at_once = self.scene_shown() || self.sphere.is_some();

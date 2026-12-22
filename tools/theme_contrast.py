@@ -192,6 +192,11 @@ def main():
             check("PickedRow vs LayerRow", theme, look, pick, layer, 1.12)
             check("PickedRow vs LayerRow", theme, look, pick, layer, 0.045, kind="delta")
             check("Accent on Panel", theme, look, acc, panel, 3.0)
+            # The lit modify square is a solid accent fill on the side bar. Its state is
+            # carried by filled-vs-hollow, so this only has to prove the fill itself reads
+            # on the bar in every theme and look (dark bar approximated over white).
+            sidebar = bar[theme] if light else ramp_colour(r, 0x17, False)
+            check("Modify lit fill on SideBar", theme, look, acc, sidebar, 2.2)
             if look == "light":
                 bg = bar[theme]
                 check("BarGlyph on Bar", theme, look, glyph[theme][1], bg, 3.0)

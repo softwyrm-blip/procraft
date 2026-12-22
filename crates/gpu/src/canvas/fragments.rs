@@ -715,6 +715,7 @@ impl Canvas {
                                 ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
                             })
                         };
+                        crate::work_said::pass_begun();
                         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                             label: Some("stamp rule in fragments"),
                             color_attachments: &[
@@ -996,6 +997,7 @@ fn draw_in(
             })
         })
         .collect();
+    crate::work_said::pass_begun();
     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some(label),
         color_attachments: &attachments,
@@ -1059,6 +1061,10 @@ impl Canvas {
         reach: IRect,
         (brush, second): (&wgpu::BindGroup, Option<&wgpu::TextureView>),
     ) -> bool {
+        // (a test's GPU laying nothing here, as a moto g56's PowerVR did: see `place_check.rs`)
+        if gpu.place_fault() == super::PlaceFault::Blank {
+            return true;
+        }
         let device = &gpu.device;
         // the paper as it is now, which each wet stamp takes as it lays
         let paper = self.paper_look();

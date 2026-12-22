@@ -28,6 +28,7 @@ use crate::panel::{self, PANEL_TITLE};
 use crate::prefs::{CursorShows, CursorStyle, Prefs, RAPID_UNDO_MAX_S, RAPID_UNDO_MIN_S};
 
 mod store_pages;
+mod store_pictures;
 pub(crate) use store_pages::StoreUi;
 
 const ACTIONS_WIDTH: f32 = 390.0;
@@ -1021,6 +1022,7 @@ impl Actions {
             || self.curve.menu_open()
             || self.removing.is_open()
             || self.restricting.is_open()
+            || self.store.pictures.is_open()
     }
 
     /// Tests: the tab `tab` shown at once, on its first page.
@@ -2129,8 +2131,40 @@ fn panel_row_height(painter: &Painter, row: &PanelRow, inside: f32) -> f32 {
         PanelRow::Slider { .. } => SLIDE_HEIGHT,
         // its label, then its brushes under it
         PanelRow::Brushes { .. } => BRUSHES_ROW_HEIGHT,
+        // its label, then its buttons under it, on as many lines as they take
+        PanelRow::Buttons { buttons, .. } => {
+            let lines = button_places(painter, buttons, inside).last().map_or(0.0, |r| r.bottom());
+            BUTTONS_TOP + lines + 12.0
+        }
         _ => ROW_HEIGHT,
     }
+}
+
+/// A plugin panel's row of small buttons: how far below its top they start (its label above them),
+/// how tall each is, how far apart, and how much wider than its words.
+const BUTTONS_TOP: f32 = 38.0;
+const BUTTON_HEIGHT: f32 = 32.0;
+const BUTTON_GAP: f32 = 8.0;
+const BUTTON_PAD: f32 = 12.0;
+
+/// Where a row's `buttons` go in a card `inside` wide, from its left edge and the buttons' top: side by
+/// side, on to another line where one doesn't fit.
+fn button_places(painter: &Painter, buttons: &[String], inside: f32) -> Vec<Rect> {
+    let room = inside - 32.0;
+    let (mut x, mut y) = (0.0, 0.0);
+    buttons
+        .iter()
+        .map(|words| {
+            let words = wrapped(painter, words, 15.0, Weight::Regular, Color32::WHITE, f32::INFINITY).size().x;
+            let width = (words + 2.0 * BUTTON_PAD).min(room);
+            if x > 0.0 && x + width > room {
+                (x, y) = (0.0, y + BUTTON_HEIGHT + BUTTON_GAP);
+            }
+            let place = Rect::from_min_size(pos2(16.0 + x, y), vec2(width, BUTTON_HEIGHT));
+            x += width + BUTTON_GAP;
+            place
+        })
+        .collect()
 }
 
 /// A plugin panel's row of brushes: how tall, how big each brush's disc is and how far apart.
@@ -2394,6 +2428,32 @@ pub fn plugin_panel(
                                 );
                                 if tapped(ui) {
                                     asked = Some(PanelTouch::Touch(row_at, 1.0));
+                                }
+                            }
+                            // its label, then small buttons under it, each its own
+                            PanelRow::Buttons { label, buttons } => {
+                                let label_at = pos2(cell.left() + 16.0, cell.top() + 21.0);
+                                let ink = argb(ACTIONS_ROW);
+                                text(&painter, label_at, Align2::LEFT_CENTER, label, 17.0, Weight::Regular, ink);
+                                for (at, place) in button_places(&painter, buttons, inside).into_iter().enumerate() {
+                                    let place = place.translate(vec2(cell.left(), cell.top() + BUTTONS_TOP));
+                                    painter.rect_filled(place, 8, argb(pc::ACTION_DISC));
+                                    let words = buttons.get(at).map_or("", String::as_str);
+                                    let accent = argb(pc::ACCENT);
+                                    text(
+                                        &painter,
+                                        place.center(),
+                                        Align2::CENTER_CENTER,
+                                        words,
+                                        15.0,
+                                        Weight::Regular,
+                                        accent,
+                                    );
+                                    let id = ui.scope_id().with(("plugin button", i, at)); // i18n: literal
+                                    let spot = place.expand2(vec2(BUTTON_GAP / 2.0, 4.0));
+                                    if ui.interact(spot, id, Sense::click()).clicked() {
+                                        asked = Some(PanelTouch::Touch(row_at, at as f32));
+                                    }
                                 }
                             }
                             // its label, then each colour a disc from the row's right end, the
@@ -2845,6 +2905,12 @@ mod tests {
                     colours: vec![0xFF0000, 0x00FF00, 0x0000FF],
                     chosen: None,
                 },
+                PanelRow::Buttons {
+                    label: "Order".to_owned(),
+                    buttons: ["To front", "Raise", "Lower", "To back", "Something longer", "And more"]
+                        .map(str::to_owned)
+                        .to_vec(),
+                },
             ],
             key_press: false,
             ring: false,
@@ -2930,6 +2996,17 @@ mod tests {
         assert_eq!(panel_tapped(colour(0.0)), Some(PanelTouch::Touch(4, 2.0)), "the last colour");
         assert_eq!(panel_tapped(colour(2.0)), Some(PanelTouch::Touch(4, 0.0)), "the first colour");
         assert_eq!(panel_tapped(row(4.0)), None, "the colours' label");
+        // the small buttons under their label, each its place; those that don't fit on a line below
+        let button = |x: f32, line: f32| {
+            move |r: Rect| pos2(r.left() + x, r.top() + 60.0 + 5.0 * 45.0 + BUTTONS_TOP + 16.0 + line * 40.0)
+        };
+        assert_eq!(panel_tapped(button(40.0, 0.0)), Some(PanelTouch::Touch(5, 0.0)), "the first button");
+        assert_eq!(panel_tapped(button(130.0, 0.0)), Some(PanelTouch::Touch(5, 1.0)), "the next");
+        let Some(PanelTouch::Touch(5, below)) = panel_tapped(button(40.0, 1.0)) else {
+            panic!("none on a second line")
+        };
+        assert!(below >= 2.0, "{below}");
+        assert_eq!(panel_tapped(row(5.0)), None, "the buttons' label");
         assert_eq!(panel_tapped(|r| pos2(r.right() - 40.0, r.top() + 33.0)), Some(PanelTouch::Close));
         assert_eq!(panel_tapped(|r| pos2(r.left() + 60.0, r.top() + 20.0)), None, "the title does nothing");
     }
@@ -3471,6 +3548,8 @@ mod tests {
         // nowhere to read the store from: nothing leaves this computer
         let nowhere = "http://127.0.0.1:9".to_owned();
         page.actions.store.sources = Some(procraft_core::RegistrySources {
+            repo: "example/list".to_owned(),
+            web: nowhere.clone(),
             list: format!("{nowhere}/plugins.json"),
             stats: format!("{nowhere}/stats.json"),
             api: format!("{nowhere}/api"),
@@ -4083,15 +4162,32 @@ mod tests {
         }
     }
 
+    /// A picture as a plugin's README shows one: a canvas with a few strokes, 1600 by 1000.
+    fn shot(tint: [u8; 3]) -> Vec<u8> {
+        let mut picture = image::RgbImage::from_pixel(1600, 1000, image::Rgb([44, 44, 46]));
+        for (x, y, pixel) in picture.enumerate_pixels_mut() {
+            let (fx, fy) = (f64::from(x), f64::from(y));
+            if (160..1440).contains(&x) && (120..880).contains(&y) {
+                let wave = 500.0 + 200.0 * (fx / 160.0).sin();
+                let near = (fy - wave).abs() < 46.0 || (fy - wave * 0.6).abs() < 18.0;
+                *pixel = image::Rgb(if near { tint } else { [250, 250, 248] });
+            }
+        }
+        let mut out = std::io::Cursor::new(Vec::new());
+        picture.write_to(&mut out, image::ImageFormat::Png).unwrap();
+        out.into_inner()
+    }
+
     /// The plugin store's list, served on this computer: one listed plugin, `code_file()` as
-    /// `example/plugin`'s newest release, with its README.
+    /// `example/plugin`'s newest release, with its README and a picture.
     fn store_served(dir: &std::path::Path) -> procraft_core::RegistrySources {
         let file = code_file();
         let base = crate::store_net::fixture::serve_paths(vec![
             (
                 "/plugins.json".to_owned(),
                 br#"{"schema": 1, "plugins": [{"id": "org.example.plugin", "name": "A plugin", "author": "Someone",
-                    "description": "Changes the app.", "repo": "example/plugin", "apps": ["procraft"]}]}"#
+                    "description": "Changes the app.", "repo": "example/plugin", "apps": ["procraft"],
+                    "picture": "shots/1.png"}]}"#
                     .to_vec(),
             ),
             (
@@ -4101,8 +4197,11 @@ mod tests {
             ),
             (
                 "/raw/example/plugin/HEAD/README.md".to_owned(),
-                b"# A plugin\n\nIt **changes** the app.\n\n- one\n- two".to_vec(),
+                b"# A plugin\n\nIt **changes** the app.\n\n![The strokes](shots/1.png)\n![gone](shots/gone.png)\n\n\
+                    ![away](https://example.com/a.png)\n\n- one\n- two"
+                    .to_vec(),
             ),
+            ("/raw/example/plugin/HEAD/shots/1.png".to_owned(), shot([10, 132, 255])),
             ("/file/plugin.craft-plugin".to_owned(), file.clone()),
         ]);
         let release = format!(
@@ -4113,6 +4212,8 @@ mod tests {
         crate::store_net::fixture::add_path(&base, "/api/repos/example/plugin/releases/latest", release.into_bytes());
         let _ = dir;
         procraft_core::RegistrySources {
+            repo: "example/list".to_owned(),
+            web: base.clone(),
             list: format!("{base}/plugins.json"),
             stats: format!("{base}/stats.json"),
             api: format!("{base}/api"),
@@ -4201,6 +4302,21 @@ mod tests {
         });
         let shapes = if drawn(&shapes, "Install").is_some() { shapes } else { run_shown(&mut page, Vec::new()).1 };
         assert!(drawn(&shapes, "Repository: github.com/example/plugin").is_some());
+        // its pictures after its words: the one that is there with its caption, clicked shown over
+        // the window until a click; the one that isn't, gone with its caption
+        assert!(drawn(&shapes, "It changes the app.").is_some());
+        let shapes = frames_until(&mut page, "its pictures", |p| p.actions.store.pictures.settled());
+        let shapes = if drawn(&shapes, "gone").is_none() { shapes } else { run_shown(&mut page, Vec::new()).1 };
+        assert!(drawn(&shapes, "gone").is_none() && drawn(&shapes, "away").is_none());
+        let caption = drawn(&shapes, "The strokes").expect("its caption");
+        assert!(!page.actions.modal());
+        tap_shown(&mut page, pos2(body().center().x, caption.y - 60.0));
+        assert!(page.actions.store.pictures.is_open() && page.actions.modal());
+        frames_until(&mut page, "the large picture", |p| p.actions.store.pictures.settled());
+        tap_shown(&mut page, pos2(30.0, 30.0));
+        assert!(!page.actions.store.pictures.is_open());
+        assert_eq!(page.actions.page, super::Page::PluginDetail);
+        let shapes = run_shown(&mut page, Vec::new()).1;
         // Install: downloaded, checked and offered first; installed off once accepted
         let install = drawn_all(&shapes, "Install");
         tap_shown(&mut page, install[0]);
@@ -4228,7 +4344,47 @@ mod tests {
         let mut page = Page::new();
         page.prefs.plugins = Plugins::with_bundled(dir.join("plugins").to_string_lossy().into_owned());
         page.actions.store.folder = Some(dir.join("plugin-store"));
-        page.actions.store.sources = Some(store_served(&dir));
+        let served = store_served(&dir);
+        // beside it, three in folders of the list's own repository, one of them without a picture
+        let entry = |id: &str, name: &str, says: &str, folder: &str, picture: &str| {
+            format!(
+                r#"{{"id": "{id}", "name": "{name}", "author": "Bearcraft Studios", "description": "{says}", "folder": "{folder}",
+                "apps": ["procraft"], "picture": "{picture}"}}"#
+            )
+        };
+        let folders = [
+            entry(
+                "org.example.wheel",
+                "Colour Wheel",
+                "Two more wheels to pick a colour from, and the last ones used.",
+                "wheel",
+                "1.png",
+            ),
+            entry(
+                "org.example.radial",
+                "Radial Lines",
+                "Draws the same line round a centre, as many times as you say.",
+                "radial",
+                "1.png",
+            ),
+            entry("org.example.plain", "Plain Words", "One without a picture.", "plain", ""),
+        ];
+        let list = format!(
+            r#"{{"folders": [{}], "plugins": [{{"id": "org.example.plugin", "name": "A plugin", "author": "Someone",
+            "description": "Changes the app.", "repo": "example/plugin", "apps": ["procraft"], "picture": "shots/1.png"}}]}}"#,
+            folders.join(",")
+        );
+        let stats = r#"{"plugins": {"org.example.plugin": {"downloads": 4321, "updated": "2026-12-01T10:00:00Z"},
+            "org.example.wheel": {"downloads": 9120, "latest": "1.1.24", "updated": "2026-12-18T10:00:00Z"},
+            "org.example.radial": {"downloads": 812, "latest": "1.0.2", "updated": "2026-11-02T10:00:00Z"},
+            "org.example.plain": {"downloads": 40, "latest": "1.0.0", "updated": "2026-10-02T10:00:00Z"}}}"#;
+        crate::store_net::fixture::add_path(&served.web, "/plugins.json", list.into_bytes());
+        crate::store_net::fixture::add_path(&served.web, "/stats.json", stats.as_bytes().to_vec());
+        for (folder, tint) in [("wheel", [255, 99, 60]), ("radial", [60, 190, 120])] {
+            let at = format!("/raw/example/list/HEAD/plugins/{folder}/1.png");
+            crate::store_net::fixture::add_path(&served.web, &at, shot(tint));
+        }
+        page.actions.store.sources = Some(served);
         // a core plugin removed, to show it can be restored; one from the store installed
         let core: Vec<_> = page.list().into_iter().filter(|p| p.core).collect();
         if let Some(last) = core.last() {
@@ -4239,7 +4395,9 @@ mod tests {
             ("browse", super::Page::PluginBrowse),
             ("plugin-page", super::Page::PluginDetail),
         ];
-        for (name, shown) in shots {
+        let looks = [("dark", false), ("light", true)];
+        for ((look, light), (name, shown)) in looks.into_iter().flat_map(|l| shots.map(|s| (l, s))) {
+            crate::look::set_light(light);
             page.actions.page = shown;
             if shown == super::Page::PluginBrowse {
                 frames_until(&mut page, "the list", |p| {
@@ -4262,8 +4420,15 @@ mod tests {
             crate::look::install_fonts(&ctx);
             ctx.set_pixels_per_point(scale);
             let (mut textures, mut shapes) = (Vec::new(), Vec::new());
-            for _ in 0..4 {
+            // (its pictures too, read again for this context)
+            page.actions.store.pictures = Default::default();
+            let started = Instant::now();
+            let mut still = 0;
+            while still < 4 {
                 page.time += 1.0 / 60.0;
+                still = if page.actions.store.pictures.settled() { still + 1 } else { 0 };
+                assert!(started.elapsed().as_secs() < 120, "its pictures never came");
+                std::thread::sleep(std::time::Duration::from_millis(5));
                 let raw = RawInput {
                     screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 1600.0))),
                     time: Some(page.time),
@@ -4281,6 +4446,9 @@ mod tests {
                 textures.extend(std::mem::take(&mut output.textures_delta.set));
                 shapes = output.shapes;
             }
+            // on a panel's own fill
+            let grey = if light { 0.9 } else { 0.118 };
+            let panel = wgpu::Color { r: grey, g: grey, b: grey, a: 1.0 };
             let size = [(1200.0 * scale) as u32, (1600.0 * scale) as u32];
             let format = wgpu::TextureFormat::Rgba8Unorm;
             let target = gpu.device.create_texture(&wgpu::TextureDescriptor {
@@ -4312,10 +4480,7 @@ mod tests {
                         view: &view,
                         depth_slice: None,
                         resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                            store: wgpu::StoreOp::Store,
-                        },
+                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(panel), store: wgpu::StoreOp::Store },
                     })],
                     depth_stencil_attachment: None,
                     timestamp_writes: None,
@@ -4330,10 +4495,11 @@ mod tests {
             let (x, y) = (((body().left() - 8.0) * scale) as u32, ((body().top() - 8.0) * scale) as u32);
             let (w, h) = (((ACTIONS_WIDTH + 16.0) * scale) as u32, ((900.0) * scale) as u32);
             let shot = image::imageops::crop_imm(&picture, x, y, w, h).to_image();
-            let path = std::path::Path::new(&out).join(format!("store-{name}.png"));
+            let path = std::path::Path::new(&out).join(format!("store-{name}-{look}.png"));
             shot.save(&path).unwrap();
             println!("{}", path.display());
         }
+        crate::look::set_light(false);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -1023,6 +1023,10 @@ impl Interface {
         if let Some(kind) = self.overlays.show(ui, &mut self.look, colour, true) {
             self.overlays.shape = session.quickshape_choose(kind).or(self.overlays.shape.take());
         }
+        if let Some(page) = self.overlays.page_wanted.take() {
+            self.open = None;
+            self.gesture_controls.open_at(page);
+        }
         // the notice band frosts the canvas under it
         if let Some(r) = self.overlays.frost.take() {
             let ppp = ctx.pixels_per_point();
@@ -1734,14 +1738,18 @@ impl Interface {
                 TouchCommand::ViewMoved | TouchCommand::ViewSettles | TouchCommand::BrushChanged => {}
                 // (the top bar reads the tool each frame)
                 TouchCommand::ToolChanged => self.library.tool_changed(),
+                TouchCommand::StrokeTool { .. } => {}
+                TouchCommand::StrokeTurned { purpose, pen } => {
+                    self.overlays.notice_to_page(procraft_core::stroke_turned_notice(purpose, pen), purpose);
+                }
                 // the guide editor: a touch on the canvas closes its options; the guide is read each frame
                 TouchCommand::GuideTouched => self.guide_editor.touched(),
                 TouchCommand::GuideChanged => {}
                 TouchCommand::GuideNodeTapped { point, x, y } => {
                     self.guide_editor.node_tapped(ctx, point, egui::pos2(x, y) / ctx.pixels_per_point());
                 }
-                // (the crop's frame is read each frame)
-                TouchCommand::CropChanged => {}
+                // (the crop's frame is read each frame, and so is whether there is a step to undo)
+                TouchCommand::CropChanged | TouchCommand::PicturesArranged => {}
             }
         }
         // a slid threshold redoes the whole fill: once a frame, at the last
@@ -2779,7 +2787,11 @@ impl Interface {
             self.prefs.plugins.set_foreground(true);
         }
         self.safe_mode_alert(ctx);
-        self.plugin_folder_asks();
+        // (a test's frames show no dialog of the system's, nor take the asks of another test)
+        if !cfg!(test) {
+            self.plugin_folder_asks();
+            self.plugin_file_asks();
+        }
         if let Some(said) = self.prefs.plugins.take_moved_notice() {
             self.plugin_alert.tell(tr("Now a plugin"), &said, None);
         }
@@ -2834,6 +2846,16 @@ impl Interface {
             let (location, label) =
                 crate::files::pick_plugin_folder(&title).map_or((None, String::new()), |(l, n)| (Some(l), n));
             self.prefs.plugins.folder_picked(plugin, request, location, label);
+        }
+    }
+
+    /// The files version 2 plugins asked for, or asked to have saved (`files.pick`, `files.save`): each
+    /// dialog titled with the plugin's name.
+    fn plugin_file_asks(&mut self) {
+        for (plugin, request, ask) in crate::plugin_platform::take_file_asks() {
+            let name = self.prefs.plugins.plugins().into_iter().find(|p| p.id == plugin).map(|p| p.name);
+            let name = name.unwrap_or_default();
+            crate::plugin_files::carry_out(&self.prefs.plugins, plugin, &name, request, ask);
         }
     }
 
@@ -4527,6 +4549,8 @@ fn piece_title(piece: procraft_core::LayoutPiece) -> &'static str {
 
 #[cfg(test)]
 mod fit_walk;
+#[cfg(test)]
+mod reference_tests;
 
 #[cfg(test)]
 mod tests {
@@ -4756,6 +4780,18 @@ mod tests {
             self.mouse_button(from, true);
             self.mouse_drag(from, to, moves);
             self.mouse_button(to, false);
+        }
+
+        /// The middle of where the last frame drew the text `words`, if it did.
+        fn text_at(&self, words: &str) -> Option<Pos2> {
+            fn find(shape: &egui::Shape, words: &str) -> Option<Pos2> {
+                match shape {
+                    egui::Shape::Text(t) if t.galley.text() == words => Some(t.pos + t.galley.size() / 2.0),
+                    egui::Shape::Vec(all) => all.iter().find_map(|s| find(s, words)),
+                    _ => None,
+                }
+            }
+            self.shapes.iter().find_map(|s| find(&s.shape, words))
         }
 
         /// How many of the current layer's pixels are painted.
@@ -5159,6 +5195,43 @@ mod tests {
         assert!(cursor.is_some(), "the outline's layer is under the bars'");
         // the bars' layers are the middle ones, over it (the side bar's, as the others find it)
         assert!(w.area_shown(egui::Order::Middle, egui::Id::unique("side bar")).is_some(), "the side bar is over it");
+    }
+
+    /// #617: the pen set to erase in Gesture controls, with the brush chosen. The top bar's tool is the
+    /// eraser while it is down and the brush again once it lifts; the first stroke says so under the
+    /// bar, beside the way to the page, which opens there. A stroke begun on the band beside the way is
+    /// the canvas's.
+    #[test]
+    fn a_pen_set_to_erase_says_so_with_the_way_to_its_page() {
+        let Some(mut w) = Window::open(vec2(1200.0, 800.0), false) else { return };
+        let gestures = procraft_core::GestureSettings::new(procraft_core::KeptGestures::default());
+        gestures.set(procraft_core::GesturePurpose::Erase, "PEN".to_owned(), true);
+        w.ui.gestures = gestures;
+        w.session.set_touch_settings(w.ui.prefs.touch_settings(&w.ui.gestures));
+        let (from, to) = (pos2(540.0, 400.0), pos2(660.0, 400.0));
+        let said = "The pen is set to erase";
+        w.hover(from);
+        w.pen(TouchPhase::Started, from);
+        w.frame();
+        w.pen(TouchPhase::Moved, to);
+        w.frame();
+        assert_eq!(w.session.info().tool, ToolKind::Erase, "lit while the pen is down");
+        assert!(w.text_at(said).is_none(), "not while it draws");
+        w.pen(TouchPhase::Ended, to);
+        w.frame();
+        assert_eq!(w.session.info().tool, ToolKind::Paint);
+        // (its slide down, by the clock)
+        std::thread::sleep(std::time::Duration::from_millis(350));
+        w.frame();
+        let words = w.text_at(said).expect("said as it lifts");
+        let way = w.text_at("Gesture controls").expect("with the way there");
+        assert!((words.y - way.y).abs() < 2.0 && words.x < way.x, "{words:?} {way:?}");
+        let interface = |at: Pos2| crate::screen::on_interface(&w.ctx, (at.x, at.y), w.ui.canvas_rect);
+        assert!(interface(way) && !interface(words), "the way takes a press, the words leave it to the canvas");
+        w.click(way);
+        w.frame();
+        assert!(w.ui.gesture_controls.open && w.text_at("Customize erase").is_some(), "its page");
+        assert!(w.text_at(said).is_none(), "and the notice gone");
     }
 
     #[test]

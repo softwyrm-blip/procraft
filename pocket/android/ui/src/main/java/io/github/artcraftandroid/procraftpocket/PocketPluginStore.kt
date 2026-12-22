@@ -1,5 +1,6 @@
 package io.github.artcraftandroid.procraftpocket
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -16,9 +18,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -27,11 +34,15 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.artcraftandroid.procraft.canvas.PluginBrowse
+import io.github.artcraftandroid.procraft.canvas.StorePicture
+import io.github.artcraftandroid.procraft.canvas.StorePictureSize
 import io.github.artcraftandroid.procraft.core.RegistryCard
 import io.github.artcraftandroid.procraft.core.RegistrySort
 import io.github.artcraftandroid.procraft.core.registrySortNames
 import io.github.artcraftandroid.procraft.tr
 import io.github.artcraftandroid.procraft.ui.ReadmeView
+import io.github.artcraftandroid.procraft.ui.StoreCardPicture
+import io.github.artcraftandroid.procraft.ui.StorePictureOver
 import io.github.artcraftandroid.procraft.ui.openWebPage
 
 /** The words Prefs › Plugins' Browse row shows at its end: how many updates are known, if any. */
@@ -45,7 +56,7 @@ fun browseRowEnd(updates: Int): String? = when {
 fun storeCardLines(card: RegistryCard): List<String> =
     listOfNotNull(card.authorLine, card.downloadsText, card.updatedText)
 
-/** A text field on a row: [hint] while it's empty. */
+/** A text field on a row: [hint] while it's empty, a mark that clears it once there is text. */
 @Composable
 private fun FieldRow(text: String, hint: String, onText: (String) -> Unit, url: Boolean = false) {
     val c = LocalPocketColors.current
@@ -58,8 +69,20 @@ private fun FieldRow(text: String, hint: String, onText: (String) -> Unit, url: 
             textStyle = TextStyle(color = c.rowText, fontSize = 17.sp),
             cursorBrush = SolidColor(c.accent),
             keyboardOptions = KeyboardOptions(keyboardType = if (url) KeyboardType.Uri else KeyboardType.Text, imeAction = if (url) ImeAction.Go else ImeAction.Search),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().padding(end = if (text.isEmpty()) 0.dp else 32.dp),
         )
+        if (text.isNotEmpty()) {
+            Box(Modifier.align(Alignment.CenterEnd).size(40.dp).clickable { onText("") }, contentAlignment = Alignment.Center) {
+                Canvas(Modifier.size(17.dp)) {
+                    drawCircle(c.secondaryText)
+                    val d = size.width * 0.2f
+                    val m = Offset(size.width / 2f, size.height / 2f)
+                    val w = 1.6.dp.toPx()
+                    drawLine(c.field, m + Offset(-d, -d), m + Offset(d, d), w)
+                    drawLine(c.field, m + Offset(d, -d), m + Offset(-d, d), w)
+                }
+            }
+        }
     }
 }
 
@@ -113,7 +136,13 @@ fun PluginBrowseSheet(vm: PocketViewModel) {
                             Text(card.name, Modifier.weight(1f), color = c.rowText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                             Badge(card)
                         }
-                        for (line in storeCardLines(card)) Text(line, color = c.secondaryText, fontSize = 13.sp, maxLines = 1, modifier = Modifier.padding(top = 2.dp))
+                        Row {
+                            Column(Modifier.weight(1f)) {
+                                for (line in storeCardLines(card)) Text(line, color = c.secondaryText, fontSize = 13.sp, maxLines = 1, modifier = Modifier.padding(top = 2.dp))
+                            }
+                            card.picture?.takeIf { browse.pictures.at(it, StorePictureSize.CARD) != StorePicture.Missing }
+                                ?.let { StoreCardPicture(it, browse.pictures, c.field, Modifier.padding(start = 12.dp, top = 6.dp)) }
+                        }
                         Text(card.description, color = c.secondaryText, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
                     }
                 }
@@ -129,7 +158,7 @@ fun PluginBrowseSheet(vm: PocketViewModel) {
 /**
  * A plugin's page over Browse: who made it, its downloads, where it lives and its versions; Install,
  * Update, its switch and Remove; what it can do while it's installed (the import screen says it
- * before); its release's notes and its README.
+ * before); its release's notes and its README with its pictures (tapped: over the window).
  */
 @Composable
 fun PluginPageSheet(vm: PocketViewModel) {
@@ -147,8 +176,11 @@ fun PluginPageSheet(vm: PocketViewModel) {
                         Text(card.author, Modifier.weight(1f), color = c.rowText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                         Badge(card)
                     }
-                    for (line in listOfNotNull(card.downloadsText, page.versionLine, card.authorLine, page.updatedLine)) {
-                        Text(line, color = c.secondaryText, fontSize = 13.sp, modifier = Modifier.padding(top = 3.dp))
+                    // the By and Last update lines open its author's page and its releases', when known
+                    for ((line, url) in listOf(card.downloadsText to null, page.versionLine to null, card.authorLine to page.authorUrl, page.updatedLine to page.updatedUrl)) {
+                        if (line == null) continue
+                        val tap = if (url != null) Modifier.clickable { openWebPage(context, url) } else Modifier
+                        Text(line, color = if (url != null) c.accent else c.secondaryText, fontSize = 13.sp, modifier = Modifier.padding(top = 3.dp).then(tap))
                     }
                     Row(Modifier.padding(top = 3.dp)) {
                         Text(tr("Repository: "), color = c.secondaryText, fontSize = 13.sp)
@@ -168,6 +200,13 @@ fun PluginPageSheet(vm: PocketViewModel) {
                     GroupRow(tr("On")) { PocketSwitch(on) { to -> vm.setStorePluginOn(card.id, to) } }
                     GroupRow(tr("Remove"), onClick = { vm.askRemoveStorePlugin(card.id) })
                 }
+                // the address Install from URL takes, to pass on
+                var copied by remember(card.id) { mutableStateOf(false) }
+                GroupRow(if (copied) tr("Link copied") else tr("Copy link"), onClick = {
+                    val board = context.getSystemService(android.content.ClipboardManager::class.java)
+                    copied = runCatching { board?.setPrimaryClip(android.content.ClipData.newPlainText(card.name, page.repoUrl)) }.isSuccess
+                })
+                page.fundingUrl?.let { url -> GroupRow(tr("Support the author"), onClick = { openWebPage(context, url) }) }
             }
             page.canDo?.let {
                 SectionHeader(tr("What it can do"))
@@ -179,8 +218,9 @@ fun PluginPageSheet(vm: PocketViewModel) {
             }
             page.noReadme?.let { Text(it, Modifier.padding(horizontal = PocketSize.RowInset + 4.dp).padding(bottom = 12.dp), color = c.secondaryText, fontSize = 13.sp) }
             if (page.readme.isNotEmpty()) {
-                ReadmeView(page.readme, c.rowText, c.title, c.secondaryText, c.field, Modifier.padding(horizontal = PocketSize.RowInset + 4.dp).padding(bottom = 16.dp))
+                ReadmeView(page.readme, c.rowText, c.title, c.secondaryText, c.field, Modifier.padding(horizontal = PocketSize.RowInset + 4.dp).padding(bottom = 16.dp), browse.pictures)
             }
         }
     }
+    StorePictureOver(browse.pictures)
 }

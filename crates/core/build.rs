@@ -10,6 +10,9 @@
 //! - PROCRAFT_COMMIT: the commit the build was made from (CI's `GITHUB_SHA`, else git's), its first
 //!   nine digits, and "+" after them where the files differ from it; "unknown" without either. A
 //!   shared log says which build it came from: every test build of a version names that version.
+//!   A build in the debug profile (tests, lints, the desktop app run from its folder) is "debug"
+//!   alone: git's record is written by every `git status`, and watching it made each the whole
+//!   core's compiling again.
 //! - PROCRAFT_VERSION: the app's version, the one number a release is tagged with
 //!   (procraft.version in android/gradle.properties, as the desktop app reads it too), or a
 //!   nightly's whole name (PROCRAFT_APP_VERSION, <version>-nightly.<date>.<n>): version 2 plugins
@@ -137,19 +140,26 @@ fn commit() -> String {
     {
         return sha[..9].to_owned();
     }
+    // (an app to hand on, Android's debug one too, has its Rust built in the release profile)
+    if std::env::var("PROFILE").is_ok_and(|p| p == "debug") {
+        return "debug".to_owned();
+    }
     let git = |args: &[&str]| {
         let out = std::process::Command::new("git").args(args).output().ok()?;
         out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
     };
-    // (a commit made, or the branch moved, runs this again: git's own record of where HEAD is)
-    for path in ["HEAD", "index"] {
+    // (a commit made, or the branch moved, runs this again: git's own record of where HEAD is and was.
+    // Not its index, which every look at the files writes, this one's own too: the core was built
+    // again each time. A file changed runs this anyway, its folder looked at above)
+    for path in ["HEAD", "logs/HEAD"] {
         if let Some(at) = git(&["rev-parse", "--git-path", path]) {
             println!("cargo:rerun-if-changed={at}");
         }
     }
     match git(&["rev-parse", "--short=9", "HEAD"]) {
         Some(sha) if !sha.is_empty() => {
-            let changed = git(&["status", "--porcelain", "--untracked-files=no"]).is_some_and(|s| !s.is_empty());
+            let changed = git(&["--no-optional-locks", "status", "--porcelain", "--untracked-files=no"])
+                .is_some_and(|s| !s.is_empty());
             if changed { format!("{sha}+") } else { sha }
         }
         _ => "unknown".to_owned(),

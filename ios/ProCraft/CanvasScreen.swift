@@ -1117,6 +1117,12 @@ final class CanvasViewController: UIViewController, UIPencilInteractionDelegate 
                 model.brushTouched()
             case .toolChanged:
                 model.toolTouched()
+            // a stroke made with another tool than the one chosen (the Pencil set to erase): lit
+            // while it goes on; and said
+            case let .strokeTool(tool):
+                model.strokeTool = tool
+            case let .strokeTurned(purpose, pen):
+                model.strokeTurned(purpose, pen: pen)
             case .showColours:
                 model.toggle(.color)
             case .showBrushes:
@@ -1129,6 +1135,9 @@ final class CanvasViewController: UIViewController, UIPencilInteractionDelegate 
                 model.guide.nodeTapped(point: point, x: x, y: y)
             case .cropChanged:
                 model.crop.read()
+            case .picturesArranged:
+                // the undo button takes it back
+                model.refresh()
             default:
                 break
             }

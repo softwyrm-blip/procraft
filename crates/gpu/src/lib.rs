@@ -27,6 +27,7 @@ mod sphere;
 #[cfg(not(target_vendor = "apple"))]
 mod spirv_shapes;
 mod stale;
+mod work_said;
 
 pub use filter_times::take_filter_times;
 #[doc(hidden)]
@@ -38,9 +39,12 @@ pub use pass_times::{PASSES, Pass, PassTimesSaid};
 pub use slow_model::{SlowModel, model_slow, model_slow_by_piece};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
+pub use work_said::WorkSaid;
 
 pub use canvas::filter_layers::{FilterReach, FilterTable, LayerFilterProgram, MOST_LAYER_FILTER_VALUES};
-pub use canvas::history_file::PendingHistory;
+pub use canvas::history_file::{
+    HistoryKept, HistoryNow, HistoryPiece, PendingPiece, PiecePixels, PieceReads, StepNow, fresh_history_key,
+};
 pub use canvas::plugin_compute::{
     COMPUTE_BUFFERS, ComputeCode, ComputeProgram, ComputeStop, ITEM_BUDGET, items_at_once, read_compute,
 };
@@ -55,10 +59,11 @@ pub use canvas::{
     Stripes, StrokeLeft, StrokeStyle, StrokeTool, SurroundGrid, Target, Thumbnail, TipKind, VEIL_GRID, VeilCell,
     VeilCells, grey_levels, most_resident, read_texture, start_reading, textures_bytes,
 };
+pub use canvas::{BoardMark, BoardQuad, BoardShown, BoardTexture, board_texture_bytes};
 pub use canvas::{
     CanvasPaper, CarryFault, DisplayCheck, GREY_LOOK, PYRAMID_LEVELS, STROKES_AT_ONCE, ViewLook, pyramid_levels,
 };
-pub use canvas::{RuleFault, SecondWaited, WaitsFault, WindowFault, WindowStep, Windows};
+pub use canvas::{PlaceFault, RuleFault, SecondWaited, WaitsFault, WindowFault, WindowStep, Windows};
 pub use choice::{
     GpuMemory, best_gpu, choose_gpu, gpu_memory, gpus_to_choose, know_gpu_memory, passed_over, prefer_gpu,
     preferred_gpu,
@@ -661,6 +666,10 @@ pub struct Gpu {
     /// canvases go without compute passes: checked before the first stroke laid so (see
     /// `canvas/rule_check.rs`).
     rule_check: Arc<canvas::RuleCheck>,
+    /// Whether its fragment passes lay paint in place (wet paint, dry paint laid in place), where
+    /// its canvases go without compute passes: checked ahead of the strokes laid so (see
+    /// `canvas/place_check.rs`).
+    place: Arc<canvas::PlaceCheck>,
     /// Whether what is drawn into its float textures reads back as drawn, by format: checked before
     /// the canvases' pipelines are made, on OpenGL (ES) (see `float_reads.rs`).
     float_reads: Arc<float_reads::FloatReads>,
@@ -675,6 +684,8 @@ pub struct Gpu {
     /// Whether its rule passes work each pixel out for itself, as a test asks (see
     /// [`Gpu::lay_rule_pixel_by_pixel`]).
     rule_each_pixel: Arc<AtomicBool>,
+    /// How the pictures laid round a canvas are drawn, once there is one (see `canvas/board.rs`).
+    board: Arc<OnceLock<Arc<canvas::BoardDrawing>>>,
 }
 
 /// Where the compute passes laying stamps by their stroke's rule write a part of the canvas, to be
@@ -713,7 +724,28 @@ fn rule_as_before() -> bool {
 /// [`Gpu::sent`], [`Gpu::finished`]); and, a slow GPU being modelled (see `slow_model.rs`), when
 /// that one is done with it.
 #[derive(Clone, Debug)]
-pub struct Sent(Arc<AtomicBool>, Option<std::time::Instant>);
+pub struct Sent(Arc<SentDone>, Option<std::time::Instant>);
+
+/// Whether work sent is done, and when that was seen (as the device was polled, by whoever did).
+#[derive(Debug, Default)]
+struct SentDone {
+    done: AtomicBool,
+    at: OnceLock<std::time::Instant>,
+}
+
+impl Sent {
+    /// When the work was seen done, as the device was polled by whoever polls it (no sooner than
+    /// it was done; nothing is polled here); none while it hasn't been. A slow GPU being modelled,
+    /// when that one is done with it.
+    pub fn seen_done(&self) -> Option<std::time::Instant> {
+        let at = *self.0.at.get()?;
+        match self.1 {
+            Some(due) if due > std::time::Instant::now() => None,
+            Some(due) => Some(at.max(due)),
+            None => Some(at),
+        }
+    }
+}
 
 /// Elsewhere there's no Direct3D 12 to choose a shader compiler for.
 #[cfg(not(windows))]
@@ -1112,11 +1144,13 @@ impl Gpu {
             stale: Arc::new(stale::Stale::new(stale, drawn)),
             carry: Arc::default(),
             rule_check: Arc::default(),
+            place: Arc::default(),
             float_reads: Arc::default(),
             windows: Arc::default(),
             refuses: Arc::default(),
             rule_out: Arc::default(),
             rule_each_pixel: Arc::default(),
+            board: Arc::default(),
         };
         // what an old GPU can't do, and what the canvas does without it (in the shared log)
         for lack in gpu.lacks() {
@@ -1180,9 +1214,12 @@ impl Gpu {
     /// [`Gpu::finished`]): wgpu says so once all that was sent by then is done (work another
     /// thread sent after it among it, which only takes it for done a little later).
     pub fn sent(&self) -> Sent {
-        let done = Arc::new(AtomicBool::new(false));
+        let done = Arc::new(SentDone::default());
         let told = Arc::clone(&done);
-        self.queue.on_submitted_work_done(move || told.store(true, Ordering::Release));
+        self.queue.on_submitted_work_done(move || {
+            let _ = told.at.set(std::time::Instant::now());
+            told.done.store(true, Ordering::Release);
+        });
         Sent(done, slow_model::due(&self.device))
     }
 
@@ -1197,10 +1234,10 @@ impl Gpu {
         if sent.1.is_some_and(|at| at > std::time::Instant::now()) {
             return false;
         }
-        if !sent.0.load(Ordering::Acquire) {
+        if !sent.0.done.load(Ordering::Acquire) {
             let _ = poll(&self.device, wgpu::PollType::Poll);
         }
-        sent.0.load(Ordering::Acquire)
+        sent.0.done.load(Ordering::Acquire)
     }
 
     /// Whether everything sent to the device is done, looked at and never waited on (true if it is

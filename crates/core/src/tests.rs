@@ -5,6 +5,8 @@ use procraft_gpu::Gpu;
 
 use crate::{CanvasSession, PenSample, PointerKind, ToolKind};
 
+mod undo_whole;
+
 pub(crate) fn sample(x: f32, y: f32, t: f64) -> PenSample {
     PenSample { x, y, pressure: 1.0, tilt: 0.0, orientation: 0.0, time_ms: t, roll: 0.0 }
 }
@@ -17746,7 +17748,7 @@ fn a_corpus_of_real_brush_files_imports_draws_and_round_trips() {
         let plugins = crate::Plugins::with_store(store.to_string_lossy().into_owned());
         let packed = crate::bundled::BUNDLED.iter().find(|(name, _)| *name == "krita-brushes").unwrap().1;
         assert_eq!(plugins.install(packed.to_vec()), None);
-        let id = plugins.plugins().into_iter().find(|p| p.name == "Krita brushes").unwrap().id;
+        let id = plugins.plugins().into_iter().find(|p| p.name == "Krita tools").unwrap().id;
         assert!(plugins.set_on(id, true));
         plugins
     });

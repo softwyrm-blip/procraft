@@ -10,13 +10,14 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use craft_plugin_host::app::{Request, Response};
 use craft_plugin_host::registry::{
-    self as shared, Ago, Browse, Catalogue, Download, Installed, Listing, Problem, Release, Sort, Source, Store, readme,
+    self as shared, Ago, Browse, Catalogue, Download, Entry, Home, Installed, Listing, Problem, Release, Sort, Source,
+    Store, readme,
 };
 
 use crate::plugins::{PluginHeader, PluginOffer, PluginRequest, PluginResponse, Plugins};
 
 /// ProCraft's plugin list: a GitHub repository of its own (every app reads its own list), holding
-/// `plugins.json` and `stats.json` on its `main` branch.
+/// `plugins.json` and `stats.json` on its `main` branch, and the plugins kept in it, a folder each.
 pub(crate) const REGISTRY_REPO: &str = "bearcraft-studios/procraft-plugins";
 
 /// Where the store reads from: ProCraft's list on GitHub.
@@ -88,8 +89,10 @@ pub struct RegistryCard {
     /// "By Jane Doe".
     pub author_line: String,
     pub description: String,
-    /// `owner/name` on GitHub.
+    /// `owner/name` on GitHub: its author's, or the list's own for a plugin kept in it.
     pub repo: String,
+    /// The picture it shows, if any: what [`PluginRegistry::load_picture`] takes.
+    pub picture: Option<String>,
     pub downloads: u64,
     /// Its downloads as a number set apart by thousands: "1,234".
     pub downloads_count: String,
@@ -150,6 +153,26 @@ pub enum ReadmeBlock {
     },
     /// A line across.
     Rule,
+    /// A picture: its caption (maybe empty), and what [`PluginRegistry::load_picture`] takes.
+    Picture {
+        caption: String,
+        address: String,
+    },
+}
+
+/// A picture of a plugin's page or card, read and checked: a PNG, JPEG or WebP as it came, at most
+/// 2 MB and 4096 pixels a side, and its size in pixels.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct RegistryPicture {
+    pub bytes: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+}
+
+impl From<shared::pictures::Picture> for RegistryPicture {
+    fn from(p: shared::pictures::Picture) -> RegistryPicture {
+        RegistryPicture { bytes: p.bytes, width: p.width, height: p.height }
+    }
 }
 
 /// A plugin's page.
@@ -161,8 +184,14 @@ pub struct RegistryPage {
     /// Where it lives: "github.com/owner/name", and its address, for the system's browser.
     pub repo_line: String,
     pub repo_url: String,
-    /// When it was last updated: "Last update: 3 days ago".
+    /// When it was last updated: "Last update: 3 days ago", and its releases' page on GitHub, which
+    /// the line opens in the system's browser.
     pub updated_line: Option<String>,
+    pub updated_url: Option<String>,
+    /// While it's installed, as its manifest says: its author's page (the By line opens it) and
+    /// where to support its author.
+    pub author_url: Option<String>,
+    pub funding_url: Option<String>,
     /// While it's installed: whether it's on. None: not installed.
     pub on: Option<bool>,
     /// What it can do, as the import screen says, while it's installed.
@@ -311,6 +340,7 @@ fn card(listing: &Listing) -> RegistryCard {
         author_line: crate::trf("By {0}", &[("0", &e.author)]),
         description: e.description.clone(),
         repo: e.repo.clone(),
+        picture: e.picture.clone(),
         downloads: listing.downloads,
         downloads_count: grouped(listing.downloads),
         downloads_text: downloads_text(listing.downloads),
@@ -322,10 +352,18 @@ fn card(listing: &Listing) -> RegistryCard {
     }
 }
 
-/// A README's or a release's Markdown as a page's blocks.
-pub(crate) fn readme_blocks(markdown: &str) -> Vec<ReadmeBlock> {
-    readme::blocks(markdown)
-        .into_iter()
+/// A release's notes (Markdown) as a page's blocks, without pictures.
+pub(crate) fn notes_blocks(markdown: &str) -> Vec<ReadmeBlock> {
+    page_blocks(readme::blocks(markdown).into_iter().filter(|b| b.kind != readme::Kind::Picture))
+}
+
+/// The README of the plugin at `home` as its page's blocks, with its pictures.
+pub(crate) fn readme_blocks(markdown: &str, home: &Home) -> Vec<ReadmeBlock> {
+    page_blocks(readme::page(markdown, home).into_iter())
+}
+
+fn page_blocks(blocks: impl Iterator<Item = readme::Block>) -> Vec<ReadmeBlock> {
+    blocks
         .map(|b| match b.kind {
             readme::Kind::Heading(level) => ReadmeBlock::Heading { level, text: b.text },
             readme::Kind::Paragraph => ReadmeBlock::Paragraph { text: b.text },
@@ -333,6 +371,7 @@ pub(crate) fn readme_blocks(markdown: &str) -> Vec<ReadmeBlock> {
             readme::Kind::Quote => ReadmeBlock::Quote { text: b.text },
             readme::Kind::Code => ReadmeBlock::Code { text: b.text },
             readme::Kind::Rule => ReadmeBlock::Rule,
+            readme::Kind::Picture => ReadmeBlock::Picture { caption: b.text, address: b.picture },
         })
         .collect()
 }
@@ -426,6 +465,15 @@ impl PluginRegistry {
         Some(all.swap_remove(at))
     }
 
+    /// The newest release of `entry` as last read: its repository's, or for a plugin in a folder of
+    /// the list's, what the downloads file says.
+    fn kept_release(&self, entry: &Entry) -> Option<Release> {
+        match entry.folder {
+            Some(_) => self.catalogue()?.folder_release(entry),
+            None => self.store.kept_release(&entry.repo),
+        }
+    }
+
     /// Plugin `id`'s page from `release` and `readme` (none: it has none, or it was never read),
     /// and why they couldn't be read again.
     fn page_of(
@@ -450,24 +498,36 @@ impl PluginRegistry {
         let updated = release.as_ref().and_then(|r| r.published.clone()).or_else(|| listing.updated.clone());
         let restricted_note = info
             .as_ref()
-            .filter(|p| !p.on && self.plugins.restricted() && !self.plugins.is_shipped(&p.id))
+            .filter(|p| !p.on && self.plugins.restricted() && !p.core)
             .map(|_| crate::tr("Restricted mode is on, so plugins from outside the app don't run. Turn it off on the Plugins page to use this one.").to_owned());
-        let readme_blocks_read = readme.as_deref().map(readme_blocks).unwrap_or_default();
+        let home = listing.entry.home();
+        let readme_blocks_read = readme.as_deref().map(|r| readme_blocks(r, &home)).unwrap_or_default();
         // (said once its README was asked for: not before, from what is kept)
         let no_readme = (asked && readme_blocks_read.is_empty() && note.is_none())
             .then(|| crate::tr("This plugin has no README.").to_owned());
+        let updated_line =
+            updated.as_deref().and_then(ago_of).map(|ago| crate::trf("Last update: {0}", &[("0", &ago)]));
+        // a folder's releases are the list repository's, many plugins' among them
+        let updated_url = updated_line.as_ref().map(|_| match &listing.entry.folder {
+            Some(_) => format!("https://github.com/{}/releases", listing.entry.repo),
+            None => format!("https://github.com/{}/releases/latest", listing.entry.repo),
+        });
+        let (author_url, funding_url) = info.as_ref().map(|p| self.plugins.links_of(&p.id)).unwrap_or_default();
         RegistryPage {
             card: card(listing),
             version_line,
             repo_line: format!("github.com/{}", listing.entry.repo),
-            repo_url: format!("https://github.com/{}", listing.entry.repo),
-            updated_line: updated.as_deref().and_then(ago_of).map(|ago| crate::trf("Last update: {0}", &[("0", &ago)])),
+            repo_url: home.web(),
+            updated_line,
+            updated_url,
+            author_url,
+            funding_url,
             on: info.as_ref().map(|p| p.on),
             can_do: info.as_ref().and_then(|p| self.plugins.can_do_of(&p.id)),
             restricted_note,
             readme: readme_blocks_read,
             no_readme,
-            notes: release.as_ref().map(|r| readme_blocks(&r.notes)).unwrap_or_default(),
+            notes: release.as_ref().map(|r| notes_blocks(&r.notes)).unwrap_or_default(),
             note,
         }
     }
@@ -578,8 +638,8 @@ impl PluginRegistry {
     /// Plugin `id`'s page from what is kept (quick); none if the list doesn't show it.
     pub fn page(&self, id: String) -> Option<RegistryPage> {
         let listing = self.listing(&id)?;
-        let release = self.store.kept_release(&listing.entry.repo);
-        let readme = self.store.kept_readme(&listing.entry.repo);
+        let release = self.kept_release(&listing.entry);
+        let readme = self.store.kept_readme(&listing.entry.home());
         Some(self.page_of(&listing, release, readme, false, None))
     }
 
@@ -588,9 +648,19 @@ impl PluginRegistry {
     pub fn load_page(&self, id: String) -> Option<RegistryPage> {
         let listing = self.listing(&id)?;
         let (now, fetch) = (shared::now(), |r: Request| self.fetch(r));
-        let repo = &listing.entry.repo;
-        let release = self.store.release(repo, now, 0, false, &fetch);
-        let readme = self.store.readme(repo, now, &fetch);
+        let entry = &listing.entry;
+        let release = if entry.folder.is_some() {
+            // (unchanged, or not to be had: as it was)
+            if let Some(stats) = self.store.stats_again(now, &fetch)
+                && let Some(catalogue) = locked(&self.catalogue).as_mut()
+            {
+                catalogue.stats = stats;
+            }
+            self.kept_release(entry).ok_or(Problem::NotFound)
+        } else {
+            self.store.release(&entry.repo, now, 0, false, &fetch)
+        };
+        let readme = self.store.readme(&entry.home(), now, &fetch);
         let note = match (&release, &readme) {
             (Err(problem), _) | (_, Err(problem)) if !matches!(problem, Problem::NotFound) => {
                 Some(problem_words(problem))
@@ -602,6 +672,19 @@ impl PluginRegistry {
         Some(self.page_of(&listing, release.ok(), readme.ok(), true, note))
     }
 
+    /// The picture at `address` (a card's or a page's): as kept if it was read in the last day, else
+    /// read again; none if it can't be had or isn't a picture the store shows. Reads the network:
+    /// not on the interface's thread.
+    pub fn load_picture(&self, address: String) -> Option<RegistryPicture> {
+        match self.store.picture(&address, shared::now(), &|r: Request| self.fetch(r)) {
+            Ok(picture) => Some(picture.into()),
+            Err(problem) => {
+                log::info!("the plugin store's picture {address} wasn't read: {problem:?}");
+                None
+            }
+        }
+    }
+
     /// Listed plugin `id`'s newest release downloaded, checked and offered on the import screen;
     /// nothing kept until [`PluginRegistry::install`]. Reads the network: not on the interface's
     /// thread.
@@ -610,7 +693,10 @@ impl PluginRegistry {
             return refused(crate::tr("This plugin isn't on the plugin list.").to_owned());
         };
         let fetch = |r: Request| self.fetch(r);
-        let source = Source::Repo(entry.repo.clone());
+        let source = match &entry.folder {
+            Some(folder) => Source::Folder { id: entry.id.clone(), folder: folder.clone() },
+            None => Source::Repo(entry.repo.clone()),
+        };
         let download = self.store.download(&source, Some(&entry.id), true, shared::now(), &fetch);
         let from = crate::trf("From github.com/{0}.", &[("0", &entry.repo)]);
         self.offer_download(download, from)
@@ -620,6 +706,12 @@ impl PluginRegistry {
     /// downloaded, checked and offered on the import screen. Reads the network: not on the
     /// interface's thread.
     pub fn offer_url(&self, text: String) -> RegistryOffer {
+        // the list's own repository: a plugin in a folder of it, as listed
+        let list_repo = &self.store.sources().repo;
+        if let Some(folder) = shared::folder_of(&text, list_repo) {
+            let entry = self.catalogue().and_then(|c| c.registry.entry_of_folder(&folder).map(|e| e.id.clone()));
+            return self.offer(entry.unwrap_or_default());
+        }
         let source = match shared::source_of(&text) {
             Ok(source) => source,
             Err(problem) => return refused(problem_words(&problem)),
@@ -627,6 +719,10 @@ impl PluginRegistry {
         let fetch = |r: Request| self.fetch(r);
         let catalogue = self.catalogue();
         let (download, from) = match &source {
+            // the list's repository itself is no one plugin
+            Source::Repo(repo) if repo.eq_ignore_ascii_case(list_repo) => return self.offer(String::new()),
+            // (what was typed is never read as one)
+            Source::Folder { id, .. } => return self.offer(id.clone()),
             Source::Repo(repo) => {
                 let entry = catalogue.as_ref().and_then(|c| c.registry.entry_of_repo(repo));
                 let from = if entry.is_some() {
