@@ -13,7 +13,7 @@
 - 自动构建：`.github/workflows/theme-apk.yml`（Actions 页 → Theme APK）
 - 安装包文件名：`procraft-theme-<版本>-arm64.apk`，约 318 MB，仅安卓 arm64
 - 改版版本号规则：上游 `X.Y.Z-xxx` → 改版 `X.Y.Z-theme.<rev>`，rev 取 `(运行号-1) % 98 + 1`，versionCode 随 rev 增大
-- **最新发布**：见文末最新一节（截至 2026-12-21 下午为 `theme-0.0.9-theme.34-34`，`update.json` 已指向 34；含六主题：奶油玫瑰 / 铃兰蓝 / 抹茶奶绿 / 蜜桃乌龙 / 香芋奶盖 / 彩虹雪酪，以及汉化、内置更新、笔刷收藏、对比度自检等）
+- **最新发布**：见文末最新一节（截至 2026-12-22 中午为 `theme-0.0.9-theme.35-35`，`update.json` 已指向 `0.0.9-theme.35`；已合并上游至 `2c47a2b6`，含六主题：奶油玫瑰 / 铃兰蓝 / 抹茶奶绿 / 蜜桃乌龙 / 香芋奶盖 / 彩虹雪酪，以及汉化、内置更新、笔刷收藏、对比度自检等）
 - 主题对比度自检：`python tools/theme_contrast.py`（六主题共 150 项，0 failed 才算过；改 `Theme.kt` 颜色后务必先跑它）
 - 上游文档：`README.md`、`docs/plugins.md`、`docs/icons/STYLE_GUIDE.md`；翻译检查工具 `python tools/check_i18n.py --catalog --complete`
 
@@ -263,4 +263,4 @@
    - **上游合并**：合入 `upstream/main` 至 `2c47a2b6`，共 41 个提交（官方尚无新 Release，版本仍为 `0.0.9-beta`）。主要内容：笔刷/GPU 性能与慢 GPU 跟笔修复、内存上限与大图层组分批合成、撤销历史存储大幅缩小、插件参考图/文件与小按钮、Krita brushes 升级为 Krita tools、插件商店搜索/复制链接/支持作者/README 图片、悬停笔刷光标小尺寸可见性、液化与参考图裁剪崩溃修复等。
    - **冲突处理（4 个文件）**：`simplified_chinese.rs` 保留双方新增词条（`a year ago` 与 `add picture`）；`plugins/ibis-brushes/manifest.json` 保留 fork 的 zh-Hans `built in, no need to attach` 与上游新增的二维码图片缺失说明；`ibis-brushes.craft-plugin` 采用上游新 `plugin.wasm`/README/图片资源，只把合并后的 locales 重新打进包（manifest 与上游包内 manifest 一致）；`sources.txt` 的 ibis 摘要按合并后源码重新计算。其余文件自动合并，六主题、简体中文、应用内更新、笔刷收藏、默认图层名汉化、构建防覆盖/签名 fail-closed 均保留。
    - **简体中文补齐**：上游插件商店新增 `Copy link`、`Link copied`、`Support the author` 三条且各语言目录均未译，已补 `复制链接`、`链接已复制`、`支持作者`。`check_i18n.py --catalog --complete` 中 zh-Hans 无 missing/unknown（完整检查仍因其他语言缺 fork 专有文案而非零退出，非本次引入）。
-   - **验证与发布**：`theme_contrast.py` 150 项 0 failed、0 warnings；`cargo fmt --check` 通过；本地无 Java，Android 单元测试靠 CI。Rust 定向测试与 Theme APK 发布结果见本节后续更新。
+   - **验证与发布**：`theme_contrast.py` 150 项 0 failed、0 warnings；`cargo fmt --check` 通过；本地无 Java，Android 单元测试靠 CI。本地低内存定向 Rust 测试 `each_holds_up_as_a_plugin_file_and_is_its_folder_as_it_is_now` 通过（验证重打的 ibis 内置插件与源码目录/摘要一致）。合并提交 `8e42e853`；Theme APK run 35（`50968685720`）成功，发布 `theme-0.0.9-theme.35-35`（2026-12-22 中午），APK `procraft-theme-0.0.9-theme.35-arm64.apk`（334,330,607 字节，SHA-256 `417bb0add9211aba0aa64603e2f128a6f7dee57ed7818fe6cbd8f1f5287c7b47`），workflow 已把 `update.json` 更新到 `0.0.9-theme.35`（manifest 提交 `4c294553`）。CI run 5（`50968690190`）attempt 2 成功：Rust format/clippy/全量测试、Android clippy/lint/单元测试/release APK、Linux plugin undo、Linux WebKit、macOS/iPadOS Clippy 均通过（attempt 1 的 Apple job 因 macos-15 runner 排队 15 分钟未分配被取消，重跑失败 job 后通过；手动触发时 Localizable job 按工作流设计 skipped，zh-Hans 已本地核对无缺失）。旧 queued run 26 仍在排队，未取消、未影响本次发布。主人更新后请真机确认：modify/取色方框开启时实心、关闭时空心是否一眼可辨（顺带看收藏页与图层面板中文默认名）。
