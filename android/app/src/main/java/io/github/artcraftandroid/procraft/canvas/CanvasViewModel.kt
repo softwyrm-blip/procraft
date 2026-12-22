@@ -171,7 +171,14 @@ enum class Panel { NONE, LAYERS, COLOR, BRUSHES, ACTIONS, ADJUSTMENTS }
  * The eyedropper while it is open: the window point (pixels), what is shown around it, the colour it would pick, and
  * how far above the point its loupe is centred (dp: none for a pen, so its middle is under the tip).
  */
-class PickState(val x: Float, val y: Float, val image: ImageBitmap?, val rgb: Int?, val fromReference: Boolean = false, val lift: Float = LOUPE_LIFT_DP)
+class PickState(val x: Float, val y: Float, val image: ImageBitmap?, val rgb: Int?, val fromReference: Boolean = false, val lift: Float = LOUPE_LIFT_DP) {
+    /** The same pick at the touch's newest point, before that point has been read. */
+    fun movedTo(x: Float, y: Float) = PickState(x, y, image, rgb, lift = lift)
+
+    /** A finished canvas read laid over the pick as it now stands, never moving it back. */
+    fun read(image: ImageBitmap?, rgb: Int?) =
+        PickState(x, y, image ?: this.image, rgb ?: this.rgb, fromReference, lift)
+}
 
 /** How far above a finger the eyedropper's loupe is centred (dp), clear of it. */
 const val LOUPE_LIFT_DP = 40f
@@ -8654,8 +8661,10 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun pickAt(x: Float, y: Float, side: Int) {
         pendingPick = x to y
+        // the loupe follows the touch at once; the colour under it is read behind it
         // its loupe on a pen's tip, or clear above a finger, as the touches say it was opened
-        if (picking == null) picking = PickState(x, y, null, null, lift = session?.pickLoupeLift() ?: LOUPE_LIFT_DP)
+        picking = picking?.movedTo(x, y)
+            ?: PickState(x, y, null, null, lift = session?.pickLoupeLift() ?: LOUPE_LIFT_DP)
         if (pickJob?.isActive == true) return
         pickJob = viewModelScope.launch {
             while (true) {
@@ -8680,7 +8689,11 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
                 val now = picking ?: break
-                picking = PickState(px, py, seen?.first ?: now.image, seen?.second ?: now.rgb, lift = now.lift)
+                // a newer point is already waiting, or the reference window has the pick now:
+                // this read is stale, and laying it down would pull the loupe back to it
+                if (!now.fromReference && pendingPick == null) {
+                    picking = now.read(seen?.first, seen?.second)
+                }
             }
         }
     }

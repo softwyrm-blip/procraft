@@ -5,6 +5,7 @@ import io.github.artcraftandroid.procraft.canvas.LOUPE_LIFT_DP
 import io.github.artcraftandroid.procraft.canvas.PickState
 import io.github.artcraftandroid.procraft.canvas.loupeLift
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class LoupeTest {
@@ -24,5 +25,22 @@ class LoupeTest {
         assertEquals(IntOffset(300, 200), loupeMiddle(PickState(300f, 200f, null, null, lift = loupeLift(pen = true)), 2f))
         // on the reference window's picture as on the canvas
         assertEquals(IntOffset(10, 0), loupeMiddle(PickState(10f, 120f, null, null, fromReference = true, lift = loupeLift(pen = false)), 3f))
+    }
+
+    @Test
+    fun aSlowReadNeverPullsThePickBackToWhereItWasRead() {
+        // the touch has dragged on while the read of the old point was still running
+        val dragged = PickState(100f, 200f, null, 0x112233, lift = loupeLift(pen = true)).movedTo(340f, 520f)
+        assertEquals(340f, dragged.x)
+        assertEquals(520f, dragged.y)
+        assertEquals(0x112233, dragged.rgb)
+        assertFalse(dragged.fromReference)
+
+        // the old read landing updates the colour alone, at the touch's newest point
+        val landed = dragged.read(null, 0x445566)
+        assertEquals(340f, landed.x)
+        assertEquals(520f, landed.y)
+        assertEquals(0x445566, landed.rgb)
+        assertEquals(0f, landed.lift)
     }
 }
