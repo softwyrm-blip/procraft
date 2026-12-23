@@ -78,6 +78,15 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
     /** Where the brush libraries are kept. */
     private val brushesDir = File(app.filesDir, "brushes").path
 
+    /** The brush library, kept as it changes. */
+    private val keepBrushes = PocketKeepBrushes(brushesDir, viewModelScope) { tellSaving(tr("The brush library couldn't be kept. The storage may be full.")) }
+
+    /** The open canvas's brush library changed (a brush, a set or a library made, edited, renamed or deleted): kept, and what shows read again. */
+    fun libraryChanged() {
+        session?.let(keepBrushes::changed)
+        changed()
+    }
+
     /** The plugins: the one store both interfaces use, so a switch keeps them, whether each is on and their settings. */
     val plugins = PocketPlugins(
         io.github.artcraftandroid.procraft.canvas.PluginStore.plugins(app),
@@ -91,7 +100,8 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
         tell = { tell(it) },
         offered = { o -> alert = AlertShown(o.name, o.message, tr("Install"), danger = false) { acceptStorePlugin() } },
         installed = { plugins.filesKept() },
-    )
+        keepOff = { key -> io.github.artcraftandroid.procraft.canvas.PluginValues.keepOffNow(io.github.artcraftandroid.procraft.canvas.PluginStore.prefs(app), key) },
+    ).also { it.start() }
 
     /** Browse plugins is open over Actions › Plugins. */
     var pluginBrowseOpen by mutableStateOf(false)
@@ -154,7 +164,7 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
             followStrokeSound()
             referenceWindowsAllowed = referenceWindowsLet(plugins.plugins)
             // the plugin store's cards and page say whether each is installed, and on
-            pluginBrowse.changed()
+            pluginBrowse.follow(plugins.list, plugins.restricted)
         }
         plugins.plugins.usePlatform(
             io.github.artcraftandroid.procraft.canvas.AndroidPluginPlatform(
@@ -182,6 +192,8 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             withContext(Dispatchers.Default) { runCatching { plugins.plugins.runAction(key, s) } }
             plugins.ran()
+            // (left meanwhile: the session is closed)
+            if (session !== s) return@launch
             s.takeFailure()?.let { tell(it) }
             changed()
         }
@@ -193,6 +205,7 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             withContext(Dispatchers.Default) { runCatching { plugins.plugins.panelTouched(row.toUInt(), value, s) } }
             plugins.ran()
+            if (session !== s) return@launch
             s.takeFailure()?.let { tell(it) }
             changed()
         }
@@ -721,6 +734,7 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
         if (a == io.github.artcraftandroid.procraft.core.QuickAction.BRUSHES && key != 0uL) {
             val b = s.quickBrush(key)
             if (b != null && chooseBrush(s, quickKept, b.set, b.index)) {
+                keepBrushes.chosen(s)
                 changed()
                 return
             }
@@ -749,7 +763,10 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
     val quickKept = QuickKept()
 
     /** A brush chosen in the library: the one before kept for Previous brush. */
-    fun selectBrush(set: UInt, index: UInt): Boolean = session?.let { chooseBrush(it, quickKept, set, index) } == true
+    fun selectBrush(set: UInt, index: UInt): Boolean {
+        val s = session ?: return false
+        return chooseBrush(s, quickKept, set, index).also { if (it) keepBrushes.chosen(s) }
+    }
 
     /** The library page's "+": a brush or set made, the studio open on a new brush. */
     val libraryAdding = LibraryAdding()
@@ -758,7 +775,7 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
     fun newBrush(set: Int, sets: Int) {
         val s = session ?: return
         libraryAdding.newBrush(s, set, sets, ::tell) {
-            changed()
+            libraryChanged()
             openStudio()
             // (a brush a plugin draws opens its plugin's studio instead: nothing for Cancel to throw away here)
             if (panel != Panel.Studio) libraryAdding.studioClosed(s, true)
@@ -769,7 +786,7 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
     fun newBrushSet() {
         val s = session ?: return
         libraryAdding.newSet(s)
-        changed()
+        libraryChanged()
     }
 
     /** Layer opacity's button: the Layers sheet opens on this layer's opacity. */
@@ -913,7 +930,8 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
         if (text.editing) text.reread()
         // drawing assist is the current layer's
         session?.let { s ->
-            if (guideEditing || guide?.on == true) guide = s.guide()
+            // (and showing or hiding the guide is a step undone and redone)
+            if (guide != null) guide = s.guide()
             readAnimation(s)
         }
         // a stroke held still snapped to a shape, or the shape went (kept, undone)
@@ -1030,6 +1048,12 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun currentFrameId(): ULong? = currentFrame?.let { animationFrameIds.getOrNull(it) }
+
+    /** Add Frame held: a copy of the current frame after it. */
+    fun duplicateCurrentFrame() {
+        stopPlaying()
+        duplicateFrame()
+    }
 
     fun duplicateFrame() {
         frameOptionsOpen = false
@@ -1251,8 +1275,14 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
                 // nothing typed: the grid goes to its smallest
                 if (!guideTypedAny) changeGuide { it.setGuideSizeSlider(0f) }
                 guideKeypad = false
+                editorLetGo()
             }
         }
+    }
+
+    /** A slider of the guide editor or of Crop & Resize let go: what it changed is one undo step there. */
+    fun editorLetGo() {
+        session?.editorLetGo()
     }
 
     /** The view moved (a gesture, the window): what is drawn over the canvas follows it. */
@@ -1832,8 +1862,12 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
     var picking by mutableStateOf<PickRing?>(null)
         private set
 
-    private var pickJob: Job? = null
-    private var pendingPick: Pair<Float, Float>? = null
+    private val pickReads = io.github.artcraftandroid.procraft.canvas.PickReads<PickRing, Int>(
+        viewModelScope,
+        read = { x, y -> withContext(Dispatchers.Default) { runCatching { session?.pick(x, y, 1u)?.rgb?.toInt() }.getOrNull() } },
+        landed = { now, rgb -> now.copy(rgb = rgb) },
+        show = { picking = it },
+    )
 
     /** Cut: the current layer's content (within the selection) to the clipboard, cleared from the layer. */
     fun cut() = clip { it.cutLayer() }
@@ -1879,45 +1913,31 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
         changed()
     }
 
-    /**
-     * The held finger's eyedropper moved to window pixel ([x], [y]): the colour under it is read
-     * off the main thread, the newest point replacing any not read yet.
-     */
-    fun pickAt(x: Float, y: Float) {
-        pendingPick = x to y
-        picking = PickRing(x, y, picking?.rgb)
-        if (pickJob?.isActive == true) return
-        pickJob = viewModelScope.launch {
-            while (true) {
-                val (px, py) = pendingPick ?: break
-                pendingPick = null
-                val s = session ?: break
-                val rgb = withContext(Dispatchers.Default) { runCatching { s.pick(px, py, 1u)?.rgb?.toInt() }.getOrNull() }
-                val now = picking ?: break
-                picking = PickRing(px, py, rgb ?: now.rgb)
-            }
-        }
-    }
+    /** The held finger's eyedropper moved to window pixel ([x], [y]): there at once, the colour under it read off the main thread. */
+    fun pickAt(x: Float, y: Float) = pickReads.move(x, y) { PickRing(x, y, it?.rgb) }
 
     /** The eyedropper over the Reference window's picture at window pixel ([x], [y]): the colour there, [rgb]. */
     fun showPick(x: Float, y: Float, rgb: Int) {
+        pickReads.giveWay()
         picking = PickRing(x, y, rgb)
     }
 
     /** The finger let go: the colour under it becomes the one in use (once read, for a quick lift). */
     fun finishPick() {
-        val job = pickJob
-        viewModelScope.launch {
-            job?.join()
-            picking?.rgb?.let { rgb -> session?.setColor(((rgb shr 16) and 0xFF) / 255f, ((rgb shr 8) and 0xFF) / 255f, (rgb and 0xFF) / 255f) }
+        if (!pickReads.letGo(::takePick)) {
+            // the Reference window's, read as it moved
+            picking?.let(::takePick)
             picking = null
-            pendingPick = null
-            changed()
         }
     }
 
+    private fun takePick(ring: PickRing) {
+        ring.rgb?.let { rgb -> session?.setColor(((rgb shr 16) and 0xFF) / 255f, ((rgb shr 8) and 0xFF) / 255f, (rgb and 0xFF) / 255f) }
+        changed()
+    }
+
     fun cancelPick() {
-        pendingPick = null
+        pickReads.cancel()
         picking = null
     }
 
@@ -1953,6 +1973,11 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
     /** An undo or redo the touches or a button did: its message, as the phone shows it (unless a plugin hides it). */
     fun step(name: String?, verb: String) {
         changed()
+        // the guide editor's or Crop & Resize's own step: what is over the canvas read again
+        if (guideEditing || crop != null) {
+            guideNode = null
+            refreshView()
+        }
         if (name == null || !noticeShows(plugins.plugins, io.github.artcraftandroid.procraft.core.NoticeKind.STEP)) return
         message = verb to name
         messageJob?.cancel()
@@ -2074,7 +2099,7 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
                 } ?: false
                 ImportKind.Package -> (zip ?: copyIn(context, uri))?.let { f -> try { importPackage(f, dir) } finally { if (f !== zip) f.delete() } } ?: false
             }
-            if (!ok) runCatching { store.delete(dir) }
+            if (!ok) runCatching { store.discard(dir) }
             return if (ok) FileKind.Artwork else null
         } finally {
             zip?.delete()
@@ -2150,7 +2175,7 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             added?.let { s ->
-                withContext(Dispatchers.IO) { runCatching { s.keepBrushes(brushesDir) }.onFailure { Log.e(TAG, "keeping the brushes", it) } }
+                keepBrushes.now(s)
                 if (session === s) changed()
             }
             if (unread) tell(tr("A brush file couldn't be read.")) else if (added != null) tell(tr("Brushes added to the library."))
@@ -2188,7 +2213,7 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * The gallery's artworks [dirs] go (after the delete dialog), the Deleting card showing meanwhile
-     * (at least [Deleting.SHOWN_MS]); or they are duplicated, or stacked together.
+     * (at least [Deleting.SHOWN_MS]), any that couldn't be deleted kept and told of once; or they are duplicated, or stacked together.
      */
     fun deleteArtworks(dirs: Collection<String>) {
         if (dirs.isEmpty()) return
@@ -2197,16 +2222,18 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val started = System.currentTimeMillis()
             deleting = Deleting(names[all.first()].orEmpty(), 0f)
+            var kept: String? = null
             items = withContext(Dispatchers.IO) {
                 all.forEachIndexed { i, dir ->
                     deleting = Deleting(names[dir].orEmpty(), i.toFloat() / all.size)
-                    runCatching { store.delete(dir) }.onFailure { Log.e(TAG, "deleting an artwork", it) }
+                    runCatching { store.deleteAll(listOf(dir))?.let { kept = it } }.onFailure { Log.e(TAG, "deleting an artwork", it) }
                 }
                 deleting = deleting?.copy(done = 1f)
                 listed()
             }
             delay((Deleting.SHOWN_MS - (System.currentTimeMillis() - started)).coerceAtLeast(0L))
             deleting = null
+            kept?.let(::tell)
         }
     }
 
@@ -2329,6 +2356,8 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
         if (front && screen is PocketScreen.Gallery) galleryShown()
         val s = session ?: return
         s.setShown(front)
+        // (the system may end the app while it is away: its brushes and their sliders are kept too)
+        if (!front) keepBrushes.changed(s)
         val dir = (screen as? PocketScreen.Canvas)?.dir ?: return
         if (!front) viewModelScope.launch { told(withContext(Dispatchers.IO) { runCatching { s.save(dir) }.exceptionOrNull() }) }
     }
@@ -2485,8 +2514,8 @@ class PocketViewModel(app: Application) : AndroidViewModel(app) {
                 withContext(Dispatchers.IO) {
                     // the autosave a failed save to leave started again ends (left without saving)
                     s.stopAutosave()
-                    runCatching { s.keepBrushes(brushesDir) }.onFailure { Log.e(TAG, "keeping the brushes", it) }
                 }
+                keepBrushes.now(s)
                 // the session goes once its window has (the canvas view leaves with the screen)
                 withTimeoutOrNull(RELEASE_WAIT_MS) { waitFor.await() }
                 s.close()

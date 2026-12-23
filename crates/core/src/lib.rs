@@ -72,6 +72,9 @@ mod device;
 mod display_share_tests;
 mod documents;
 mod drawn_previews;
+mod editor_steps;
+#[cfg(test)]
+mod editor_undo_tests;
 #[cfg(test)]
 mod every_build_tests;
 mod export_run;
@@ -185,6 +188,7 @@ mod plugin_icon;
 mod plugin_layers;
 #[cfg(test)]
 mod plugin_migrate_tests;
+mod plugin_notices;
 mod plugin_panel;
 mod plugin_registry;
 #[cfg(test)]
@@ -212,6 +216,8 @@ mod quickshape_undo_tests;
 mod recolor;
 mod reference_view;
 mod reference_window;
+#[cfg(test)]
+mod refused_work_tests;
 #[cfg(any(target_os = "android", target_os = "ios"))]
 mod render;
 mod reveal;
@@ -255,6 +261,7 @@ mod text_runs;
 #[cfg(test)]
 mod text_touch_tests;
 mod timelapse;
+mod told_refreshes;
 mod touch;
 #[cfg(test)]
 mod touch_gpu_tests;
@@ -271,6 +278,7 @@ mod view_look;
 mod watch_notes;
 #[cfg(target_os = "android")]
 mod window;
+mod window_thread;
 mod worst;
 // the iPad app's window is its layer: taken and drawn into as Android's is
 #[cfg(target_os = "ios")]
@@ -412,8 +420,9 @@ pub use plugin_file::read_plugin_file;
 pub use plugin_filter::PluginFilterShown;
 pub use plugin_panel::{PanelBrush, PanelPoint, PanelRow, PluginPanel};
 pub use plugin_registry::{
-    PluginRegistry, ReadmeBlock, RegistryCard, RegistryList, RegistryNetwork, RegistryOffer, RegistryPage,
-    RegistrySort, registry_sort_names,
+    PluginNote, PluginRegistry, PluginTurnedOff, PluginUpdate, ReadmeBlock, RegistryCard, RegistryList,
+    RegistryNetwork, RegistryOffer, RegistryPage, RegistrySort, UpdateFailure, UpdateReport, plugin_byline,
+    plugin_matches, registry_sort_names,
 };
 pub use plugin_run::set_memory_available;
 pub use plugins::{
@@ -480,7 +489,7 @@ pub use studio::{
     small_source, source_from_copy, source_from_picture, source_library, source_size, studio_library_image,
     studio_pages_named, studio_source_library,
 };
-pub use text::{TextAlignment, TextDraw, TextDrawn, TextInfo, TextRunInfo, TextSide};
+pub use text::{TextAlignment, TextDraw, TextDrawn, TextHandle, TextInfo, TextRunInfo, TextSide};
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub use text_draw::{InterfaceRun, InterfaceText, draw_interface_text};
 pub use text_draw::{
@@ -914,6 +923,9 @@ pub(crate) struct State {
     /// The changes strokes made to plugins' layers' data, by the step each made, for undo and redo;
     /// and the data last cut in pieces for them, and its pieces.
     pub(crate) layer_steps: Vec<plugin_layers::LayerStep>,
+    /// Steps read back from an artwork's history that wait for their layers' data, each with its
+    /// canvas ([`State::ready_step`]).
+    pub(crate) steps_waiting: Vec<(u64, Arc<project::history_file::Waiting>)>,
     pub(crate) last_cut: Option<(procraft_engine::document::LayerId, Arc<Vec<u8>>, plugin_layers::Pieces)>,
     /// Plugins' layers as their items were last laid: where each item reached, so an edit lays
     /// again only what it changes.
@@ -1329,6 +1341,8 @@ pub(crate) struct State {
     /// The current layer's Drawing Assist as the guide editor opened and what its Done gives it,
     /// while it is open (see [`guide::EditorAssist`]).
     pub(crate) guide_assist: Option<guide::EditorAssist>,
+    /// The guide editor's own undo steps, while it is open.
+    pub(crate) guide_steps: Option<Box<editor_steps::GuideSteps>>,
     /// Opened for its picture or its layers alone, shown in no window (see
     /// [`CanvasSession::prepare_offscreen`]): its canvas holds a layer or two at a time.
     pub(crate) picture_only: bool,
@@ -1491,6 +1505,12 @@ impl State {
             self.screen_follow = 0.0;
             self.view = Some(self.fitted_view());
         }
+    }
+
+    /// Whether Crop and Resize or the guide editor is open over the artwork: undo and redo leave
+    /// the artwork alone meanwhile.
+    pub(crate) fn editor_open(&self) -> bool {
+        self.crop_edit.open() || self.guide_before.is_some()
     }
 
     /// The quarter turns clockwise the gallery shows the artwork turned by, as it would be kept
@@ -2286,7 +2306,10 @@ pub(crate) struct Shared {
     /// Fair when it matters: the render thread hands it on to whoever waits.
     state: parking_lot::Mutex<State>,
     pub(crate) wake: parking_lot::Condvar,
-    thread: Mutex<Option<JoinHandle<()>>>,
+    thread: window_thread::WindowThread,
+    /// The screen's refreshes as the app tells them (the iPad's display link), for the frames'
+    /// timing.
+    pub(crate) refreshes: Arc<told_refreshes::ToldRefreshes>,
     /// Project canvas's render thread.
     projection: Mutex<Option<JoinHandle<()>>>,
     /// Held while the artwork is saved: one save at a time, so two never write the same files.
@@ -2311,6 +2334,10 @@ pub(crate) struct Shared {
     pub(crate) previous_due: std::sync::atomic::AtomicU8,
     /// The canvas's touches (they call into the session, so they keep their own lock).
     pub(crate) touches: touch::TouchState,
+    /// The eyedropper open now reads the other of the canvas as shown and the current layer alone
+    /// than it began with: a second finger's tap flips it, the next pick begins as the settings
+    /// and plugins say (read without a lock, by the reads and the touches).
+    pub(crate) pick_flipped: std::sync::atomic::AtomicBool,
     /// The brush studio's pad being drawn again off the caller's thread (see
     /// [`CanvasSession::sync_pad`]).
     pub(crate) pad_sync: Mutex<studio::PadSync>,
@@ -2353,7 +2380,7 @@ pub(crate) struct Shared {
     input_queued: std::sync::atomic::AtomicBool,
     /// The lag of the stroke being drawn, told in its line of the log as it ends (see
     /// `stroke_lag.rs`). Taken after `state` where both are held, never before it.
-    pub(crate) stroke_lag: parking_lot::Mutex<stroke_lag::StrokeLag>,
+    pub(crate) stroke_lag: Box<parking_lot::Mutex<stroke_lag::StrokeLag>>,
     /// A render thread of the session's own draws its frames (the tablets', see
     /// [`CanvasSession::attach_window`]), and a stroke is open (begun, not yet ended or called
     /// off): together, the stroke's pen input waits for the frames (see
@@ -3617,6 +3644,7 @@ impl CanvasSession {
             text_steps: Vec::new(),
             recording: None,
             layer_steps: Vec::new(),
+            steps_waiting: Vec::new(),
             last_cut: None,
             laid: std::collections::HashMap::new(),
             opened_laid: std::collections::HashMap::new(),
@@ -3803,6 +3831,7 @@ impl CanvasSession {
             assist_angle: None,
             guide_before: None,
             guide_assist: None,
+            guide_steps: None,
             picture_only: false,
             opening: None,
             turn: None,
@@ -3831,7 +3860,8 @@ impl CanvasSession {
             shared: Arc::new(Shared {
                 state: parking_lot::Mutex::new(state),
                 wake: parking_lot::Condvar::new(),
-                thread: Mutex::new(None),
+                thread: window_thread::WindowThread::default(),
+                refreshes: Arc::new(told_refreshes::ToldRefreshes::default()),
                 projection: Mutex::new(None),
                 saving: Mutex::new(project::Saved::default()),
                 edits_saved: std::sync::atomic::AtomicU64::new(project::NOT_SAVED),
@@ -3842,6 +3872,7 @@ impl CanvasSession {
                 found_full: std::sync::atomic::AtomicBool::new(false),
                 previous_due: std::sync::atomic::AtomicU8::new(previous::DUE_OPENED),
                 touches: Mutex::new(touch::Touches::default()),
+                pick_flipped: std::sync::atomic::AtomicBool::new(false),
                 pad_sync: Mutex::new(studio::PadSync::default()),
                 studio_previews: std::sync::atomic::AtomicU64::new(0),
                 studio_part_previews: Default::default(),
@@ -3860,7 +3891,7 @@ impl CanvasSession {
                 studio_waits: std::sync::atomic::AtomicBool::new(false),
                 queued: parking_lot::Mutex::new(QueuedInput::default()),
                 input_queued: std::sync::atomic::AtomicBool::new(false),
-                stroke_lag: parking_lot::Mutex::new(stroke_lag::StrokeLag::default()),
+                stroke_lag: Box::default(),
                 frames_take_pen: std::sync::atomic::AtomicBool::new(false),
                 stroke_open: std::sync::atomic::AtomicBool::new(false),
                 turn_queued: std::sync::atomic::AtomicBool::new(false),
@@ -3909,7 +3940,6 @@ impl CanvasSession {
                 st.place_view();
                 // the brush studio's pad given another window, of another size: its canvas as big
                 let told = self.pad_follows_window(&mut st);
-                st.stop = false;
                 st.reconfigure = true;
                 self.shared.frame(&mut st);
                 told
@@ -3917,15 +3947,13 @@ impl CanvasSession {
             if told {
                 self.tell_plugins(plugin_run::Hook::StrokeKept);
             }
-            let shared = Arc::clone(&self.shared);
             // the open stroke's pen input waits for its frames from now on, until the thread ends
             self.shared.set_frames_take_pen(true);
-            let handle = std::thread::Builder::new()
-                .name("procraft-render".to_owned())
-                .spawn(move || {
+            self.shared
+                .begin_window_thread(move |shared| {
                     // a panic (in a driver's wrapper, say) leaves the canvas saying it can't draw
                     // rather than waiting on a thread that is gone
-                    let run = Arc::clone(&shared);
+                    let run = Arc::clone(shared);
                     if let Err(panic) =
                         std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || render::run(run, native)))
                     {
@@ -3940,7 +3968,6 @@ impl CanvasSession {
                     self.shared.set_frames_take_pen(false);
                     MobileError::Window { reason: e.to_string() }
                 })?;
-            *self.shared.thread.lock().unwrap_or_else(|e| e.into_inner()) = Some(handle);
             Ok(())
         }
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -3967,20 +3994,40 @@ impl CanvasSession {
     }
 
     /// Stops drawing and lets go of the window (call before the platform destroys it). Returns
-    /// once the render thread has finished.
+    /// once the render thread has finished, or, still making the device or the canvas, is left to
+    /// end by itself (see `window_thread.rs`).
     pub fn detach_window(&self) {
         // (no frames to take the pen's input: taken as it comes again, with whatever waits)
         self.shared.set_frames_take_pen(false);
-        let handle = self.shared.thread.lock().unwrap_or_else(|e| e.into_inner()).take();
-        if let Some(handle) = handle {
-            {
-                let mut st = self.shared.lock();
-                st.stop = true;
-                self.shared.wake.notify_all();
-            }
-            let _ = handle.join();
-            self.shared.lock().stop = false;
-        }
+        self.shared.let_window_go();
+    }
+
+    /// Asks the render thread to stop drawing, and returns at once: for a window that is the
+    /// core's own to keep until the thread has let go of it (the iPad's layer, which it retains),
+    /// as its artwork is left. The thread is waited for by what comes next of the session
+    /// ([`CanvasSession::release_canvas`], off the app's thread there; another
+    /// [`CanvasSession::attach_window`]; [`CanvasSession::detach_window`]). Waited for on the app's
+    /// thread, a render thread still making its canvas (the pipelines being compiled, at a first
+    /// start) held the iPad's interface 3.5 s as an artwork was left (#633).
+    pub fn stop_window(&self) {
+        self.shared.set_frames_take_pen(false);
+        self.shared.ask_window_to_go();
+    }
+
+    /// The screen's refresh was told by the app's display link (the iPad's `CADisplayLink`): the
+    /// one that called at `at_ms`, the next at `next_ms`, both on the clock the touches are timed
+    /// on (ms). The session's frames are timed to them (see `told_refreshes.rs`). Whether to go
+    /// on telling them: false once no frame has been wanted for a while, and the link pauses
+    /// until a touch comes.
+    pub fn refresh_told(&self, at_ms: f64, next_ms: f64) -> bool {
+        let (now, now_ms) = stroke_lag::now();
+        self.shared.refreshes.told_on_clock(at_ms, next_ms, now_ms, now)
+    }
+
+    /// Frames are about to be wanted (a touch came down or moves): the refreshes are wanted told
+    /// for a while, as the app starts its paused link again (see [`CanvasSession::refresh_told`]).
+    pub fn refreshes_wanted(&self) {
+        let _ = self.shared.refreshes.timeline(true, std::time::Instant::now());
     }
 
     /// A stroke starts: `samples` are its first input.
@@ -5079,6 +5126,9 @@ impl CanvasSession {
     /// or not, and a model's), once the artwork is saved and left: a large artwork's memory is
     /// free at once rather than whenever this object is collected. Nothing is drawn after.
     pub fn release_canvas(&self) {
+        // (a render thread only asked to stop, see `stop_window`, is waited for first: it may
+        // still be making the canvas let go here)
+        self.shared.wait_for_window_asked_to_go();
         self.shared.left.store(true, std::sync::atomic::Ordering::Release);
         {
             let mut st = self.shared.lock();
@@ -5265,6 +5315,10 @@ impl CanvasSession {
             trail::note(trail::Act::UndoRefused, [0; 3]);
             return None;
         }
+        // Crop and Resize or the guide editor open: its own steps, the artwork under it staying as it is
+        if let Some(name) = self.step_editor(true) {
+            return name;
+        }
         // a freehand selection being drawn: its last stretch or point goes back first, the path
         // still open
         if let Some(name) = self.step_freehand(true) {
@@ -5350,6 +5404,10 @@ impl CanvasSession {
         if self.shared.lock().plugin_stepping > 0 {
             trail::note(trail::Act::UndoRefused, [0; 3]);
             return None;
+        }
+        // Crop and Resize or the guide editor open: its own steps, the artwork under it staying as it is
+        if let Some(name) = self.step_editor(false) {
+            return name;
         }
         // a freehand selection being drawn: what of it was taken back comes back first
         if let Some(name) = self.step_freehand(false) {
@@ -5462,6 +5520,7 @@ impl CanvasSession {
         let (path_undo, path_redo) = self.freehand_steps_left();
         let st = self.shared.lock();
         let sliders = st.shown_sliders();
+        let editing = st.editor_steps_left();
         CanvasInfo {
             width: st.doc.width(),
             dpi: st.doc.dpi,
@@ -5473,19 +5532,27 @@ impl CanvasSession {
             // an open shape is kept, then undone; a plugin's artwork goes by its own steps
             // Liquify open: its first step undone closes it
             // a freehand selection being drawn: its own stretches and points first
-            can_undo: path_undo
-                || st.plugin_steps().is_some_and(|(undo, _)| undo)
-                || st.liquify_open()
-                || st.canvas_can_step(true)
-                || st.has_crop_undo()
-                || st.shape.is_some()
-                || st.adjust.touched()
-                || st.text_edit.as_ref().is_some_and(|e| e.has_step(true)),
+            // (Crop and Resize or the guide editor open: its own steps alone)
+            can_undo: editing.map_or_else(
+                || {
+                    path_undo
+                        || st.plugin_steps().is_some_and(|(undo, _)| undo)
+                        || st.liquify_open()
+                        || st.canvas_can_step(true)
+                        || st.has_crop_undo()
+                        || st.shape.is_some()
+                        || st.adjust.touched()
+                        || st.text_edit.as_ref().is_some_and(|e| e.has_step(true))
+                },
+                |(undo, _)| undo,
+            ),
             // an open shape has only its own drags to redo
             // Liquify open: only its own steps (and the step that kept it, once it came back by an
             // undo) to redo
             // (a freehand selection being drawn: what of it was taken back)
-            can_redo: if path_redo {
+            can_redo: if let Some((_, redo)) = editing {
+                redo
+            } else if path_redo {
                 true
             } else if st.liquify_open() {
                 st.liquify_can_redo()
@@ -5541,7 +5608,10 @@ impl CanvasSession {
         // redo step through the canvas's steps and it stays open
         if st.adjusting && st.pencil {
             let before = ahead(st);
-            st.restart_painted_on(f);
+            // (a step read back from the artwork's history is taken only once it holds up)
+            if st.ready_step(undo) {
+                st.restart_painted_on(f);
+            }
             st.flush();
             let moved = ahead(st) != before;
             st.revision += 1;
@@ -5571,6 +5641,13 @@ impl CanvasSession {
         }
         let st = &mut *guard;
         st.flush();
+        // a step read back from the artwork's history is given the layers' data its file left out
+        // first, checked: where that doesn't hold up nothing is undone, and the step goes
+        if !st.ready_step(undo) {
+            st.revision += 1;
+            self.shared.frame(st);
+            return false;
+        }
         let before = st.canvas.as_ref().map(|c| (c.undo_step(), c.redo_step()));
         let counts = ahead(st);
         let held = st.layer_data_held(false);

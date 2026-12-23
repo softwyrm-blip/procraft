@@ -39,7 +39,7 @@ struct CanvasScreen: View {
                 if let pick = model.picking {
                     Loupe(pick: pick, current: CanvasSpace.shared.color(model.colorRgb()), pixels: model.pixels)
                     if !hidden {
-                        PickingBar(fromReference: pick.fromReference)
+                        PickingBar(fromReference: pick.fromReference, fromLayer: pick.fromLayer)
                             .offset(y: Pc.barShown)
                     }
                 }
@@ -855,6 +855,7 @@ final class CanvasViewController: UIViewController, UIPencilInteractionDelegate 
             forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main
         ) { [weak self] _ in
             self?.model.session.setShown(shown: true)
+            if let self, self.saveOnReturn { self.saveInBackground(again: true) }
             self?.model.followStrokeSound()
             self?.model.readAppSettings()
             self?.canvas.tapAssistance = SystemSettings.tapAssistance
@@ -1204,7 +1205,10 @@ final class CanvasViewController: UIViewController, UIPencilInteractionDelegate 
         StrokeSound.shared.follow(nil, on: false)
         // the gallery zooms out of the artwork's cell, a picture of the canvas fading away over it
         GalleryZoomer.shared.close(session, dir: dir, pixels: canvas.window?.screen.scale ?? canvas.traitCollection.displayScale)
-        canvas.detach()
+        // its render thread asked to stop, and waited for off the main thread below (by the
+        // session's `releaseCanvas`): waited for here, one still making its canvas held the
+        // interface for seconds
+        let stopping = canvas.detachUnwaited()
         observers.forEach { NotificationCenter.default.removeObserver($0) }
         observers.removeAll()
         // the second display let go before the canvas is
@@ -1227,14 +1231,20 @@ final class CanvasViewController: UIViewController, UIPencilInteractionDelegate 
             session.releaseCanvas()
             // and the rest of it once nothing holds the session: the log says if anything does
             CanvasLife.lookAfterLeaving(session, model: left, canvases: canvases)
-            DispatchQueue.main.async { Gallery.artworkKept(failure: nil) }
+            DispatchQueue.main.async {
+                CanvasView.stopped(stopping)
+                Gallery.artworkKept(failure: nil)
+            }
         }
         then?()
     }
 
     /// Saves the artwork off the main thread, the system letting the app finish first (a background
-    /// task); the app may be ended without a word once it is in the background.
-    private func saveInBackground() {
+    /// task); the app may be ended without a word once it is in the background. The GPU takes no work
+    /// from the app once it has said it is there, so that waits for the save, `backgroundSaveWait`
+    /// at most. One that failed is tried `again` with the app back in front, and told only then.
+    private func saveInBackground(again: Bool = false) {
+        saveOnReturn = false
         model.noteTime()
         // away, the strokes' sound stops
         StrokeSound.shared.follow(nil, on: false)
@@ -1249,7 +1259,8 @@ final class CanvasViewController: UIViewController, UIPencilInteractionDelegate 
                 task = .invalid
             }
         }
-        DispatchQueue.global(qos: .userInitiated).async {
+        let done = DispatchSemaphore(value: 0)
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             var failure: String?
             do {
                 try session.save(dir: dir)
@@ -1257,9 +1268,16 @@ final class CanvasViewController: UIViewController, UIPencilInteractionDelegate 
                 failure = "\(error)"
                 AppLog.error("save", "keeping the artwork: \(error)")
             }
+            done.signal()
             DispatchQueue.main.async {
                 if let failure {
-                    model.saveFailed(failure)
+                    if again {
+                        model.saveFailed(failure)
+                    } else if app.applicationState == .background {
+                        self?.saveOnReturn = true
+                    } else {
+                        self?.saveInBackground(again: true)
+                    }
                 } else {
                     model.saveSucceeded()
                     // its new picture on the home screen's widget
@@ -1271,7 +1289,12 @@ final class CanvasViewController: UIViewController, UIPencilInteractionDelegate 
                 }
             }
         }
+        if !again { _ = done.wait(timeout: .now() + Self.backgroundSaveWait) }
     }
+
+    /// The save as the app went to the background failed: made again as it comes back.
+    private var saveOnReturn = false
+    private static let backgroundSaveWait: TimeInterval = 3
 
     // MARK: UIPencilInteractionDelegate
 

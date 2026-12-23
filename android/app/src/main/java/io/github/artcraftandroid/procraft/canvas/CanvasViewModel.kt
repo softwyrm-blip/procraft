@@ -9,6 +9,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -61,6 +62,7 @@ import io.github.artcraftandroid.procraft.core.GuideSettings
 import io.github.artcraftandroid.procraft.core.Interpolation
 import io.github.artcraftandroid.procraft.core.LayerInfo
 import io.github.artcraftandroid.procraft.core.TextAlignment
+import io.github.artcraftandroid.procraft.core.TextHandle
 import io.github.artcraftandroid.procraft.core.TextInfo
 import io.github.artcraftandroid.procraft.core.TextRunInfo
 import io.github.artcraftandroid.procraft.core.TextSide
@@ -171,13 +173,21 @@ enum class Panel { NONE, LAYERS, COLOR, BRUSHES, ACTIONS, ADJUSTMENTS }
  * The eyedropper while it is open: the window point (pixels), what is shown around it, the colour it would pick, and
  * how far above the point its loupe is centred (dp: none for a pen, so its middle is under the tip).
  */
-class PickState(val x: Float, val y: Float, val image: ImageBitmap?, val rgb: Int?, val fromReference: Boolean = false, val lift: Float = LOUPE_LIFT_DP) {
-    /** The same pick at the touch's newest point, before that point has been read. */
-    fun movedTo(x: Float, y: Float) = PickState(x, y, image, rgb, lift = lift)
+class PickState(val x: Float, val y: Float, val image: ImageBitmap?, val rgb: Int?, val fromReference: Boolean = false, val lift: Float = LOUPE_LIFT_DP, val fromLayer: Boolean = false, val switched: Int = 0) {
+    /**
+     * This with a read's answer, staying where it is: what is shown around the point read, the colour (none read, the last
+     * stays) and whether the current layer alone was read. [switched] counts another finger's switches of that since it opened (not what it opened with).
+     */
+    internal fun read(image: ImageBitmap?, rgb: Int?, fromLayer: Boolean) = PickState(
+        x, y, image ?: this.image, rgb ?: this.rgb, lift = lift, fromLayer = fromLayer,
+        switched = if (this.image != null && fromLayer != this.fromLayer) switched + 1 else switched,
+    )
 
-    /** A finished canvas read laid over the pick as it now stands, never moving it back. */
-    fun read(image: ImageBitmap?, rgb: Int?) =
-        PickState(x, y, image ?: this.image, rgb ?: this.rgb, fromReference, lift)
+    /** This moved to window point ([x], [y]). */
+    internal fun at(x: Float, y: Float) = PickState(x, y, image, rgb, fromReference, lift, fromLayer, switched)
+
+    /** Whether the colour is named after [before] (Color Description Notifications): it changed, or what is read did. */
+    internal fun names(before: PickState) = rgb != null && (rgb != before.rgb || switched != before.switched)
 }
 
 /** How far above a finger the eyedropper's loupe is centred (dp), clear of it. */
@@ -793,7 +803,8 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
             pluginOffer = offer
         },
         installed = { pluginsChanged() },
-    )
+        keepOff = { key -> PluginValues.keepOffNow(PluginStore.prefs(app), key) },
+    ).also { it.start() }
 
     private val pluginReaches = HashMap<String, String?>()
 
@@ -1464,7 +1475,7 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
     private fun pluginsChanged() {
         readPlugins()
         // the plugin store's cards and page say whether each is installed, and on
-        pluginBrowse.changed()
+        pluginBrowse.follow(pluginList, plugins.restricted())
         session?.let { s ->
             applyPlugins(s)
             // what they show changes with them: the layers' rows (a label a plugin gives), and the
@@ -1785,8 +1796,6 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
     var viewMatrix by mutableStateOf(listOf(1f, 0f, 0f, 1f, 0f, 0f))
         private set
 
-    private var pickJob: Job? = null
-    private var pendingPick: Pair<Float, Float>? = null
 
     // the palettes, kept by the shared core
     private val paletteStore = io.github.artcraftandroid.procraft.core.Palettes.open(File(app.filesDir, "palettes.json").path)
@@ -2939,17 +2948,10 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** [entries] deleted, a stack with every artwork in it (Delete asks first). */
+    /** [entries] deleted, a stack with every artwork in it (Delete asks first); any that couldn't be stay, told of once. */
     fun deleteEntries(entries: List<io.github.artcraftandroid.procraft.gallery.GalleryEntry>) {
         viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                for (e in entries) {
-                    when (e) {
-                        is Artwork -> store.delete(e)
-                        is io.github.artcraftandroid.procraft.gallery.Stack -> store.deleteStack(e)
-                    }
-                }
-            }
+            withContext(Dispatchers.IO) { store.delete(entries) }?.let { message = it }
             refreshGallery()
         }
     }
@@ -3184,9 +3186,46 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
         if (timeLapseDisabled) changeTimeLapseRecording(false)
     }
 
+    /** Pictures being read to be new artworks (the gallery says so once one takes long). */
+    var picturesComing by mutableIntStateOf(0)
+        private set
+
+    /**
+     * A new artwork [s] made of a file read meanwhile, opened; or, another artwork opened or opening
+     * by now, saved in the gallery beside it: put in its place, the canvas still showed the other,
+     * its strokes going there and everything else to the new one. Whether it was opened.
+     */
+    private suspend fun startRead(s: CanvasSession): Boolean {
+        val dir = store.newFolder(galleryDir)
+        if (!opening && session == null) {
+            start(s, dir, brushesLoaded = true)
+            startedNew()
+            return true
+        }
+        withContext(Dispatchers.IO) {
+            runCatching { s.save(dir.path) }.onFailure {
+                AppLog.e("ProCraft", "keeping an artwork read while another was open", it)
+                dir.deleteRecursively()
+            }.also { s.releaseCanvas() }
+        }.onFailure {
+            val reason = (it as? io.github.artcraftandroid.procraft.core.MobileException.File)?.reason ?: it.message.orEmpty()
+            message = io.github.artcraftandroid.procraft.core.saveFailureSaid(reason)
+        }
+        galleryVersion++
+        refreshGallery()
+        return false
+    }
+
     /** A new artwork from a photo or picture file, its size, the picture as its one layer. */
     fun newFromPicture(uri: android.net.Uri) {
-        viewModelScope.launch { pictureArtwork(uri) }
+        viewModelScope.launch {
+            picturesComing++
+            try {
+                pictureArtwork(uri)
+            } finally {
+                picturesComing--
+            }
+        }
     }
 
     /** [newFromPicture], the artwork called [title] (an imported file's name). */
@@ -3205,8 +3244,7 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
                 loadBrushes(it)
             }
         }
-        start(s, store.newFolder(galleryDir), brushesLoaded = true)
-        startedNew()
+        startRead(s)
     }
 
     /** The open artwork paints on a model: one finger turns it. */
@@ -3607,8 +3645,7 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
             message = why?.takeIf { it.isNotEmpty() }?.let { tr("This model can't be opened: {0}.", it) } ?: tr("This model can't be opened.")
             return
         }
-        start(s, store.newFolder(galleryDir), brushesLoaded = true)
-        startedNew()
+        startRead(s)
     }
 
     /**
@@ -3717,7 +3754,7 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
             following.cancel()
             val made = withContext(Dispatchers.IO) { importMade.toList().filter { it.isDirectory } }
             if (importCancelled) {
-                withContext(Dispatchers.IO) { made.forEach { it.deleteRecursively() } }
+                withContext(Dispatchers.IO) { made.forEach { store.discard(it) } }
                 refreshGallery()
                 return null
             }
@@ -3756,15 +3793,15 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
             // saved stays, and they come in only if it is left without saving
             if (session != null) return@launch closeArtwork { importFiles(uris) }
             if (models.isEmpty()) {
-                for (uri in uris) {
-                    if (session != null) return@launch closeArtwork { importFiles(uris.drop(uris.indexOf(uri))) }
+                for ((i, uri) in uris.withIndex()) {
+                    if (session != null) return@launch closeArtwork { importFiles(uris.drop(i)) }
                     importWithCard(uri, open = uris.size == 1)
                 }
                 return@launch
             }
             val picked = (uris.indices - models.toSet()).mapNotNull { i -> names[i]?.let { uris[i] to it } }
-            for (i in models) {
-                if (session != null) return@launch closeArtwork { importFiles(uris) }
+            for ((k, i) in models.withIndex()) {
+                if (session != null) return@launch closeArtwork { importFiles(modelsLeft(uris, models, k)) }
                 newFromModel(uris[i], names[i] ?: continue, picked)
             }
         }
@@ -3818,7 +3855,7 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
             // a model's artwork, whole
             val ok = withContext(Dispatchers.IO) {
                 val dir = importFolder()
-                io.github.artcraftandroid.procraft.core.unpackModelArtwork(zipFile.path, dir.path).also { if (!it) dir.deleteRecursively() }
+                io.github.artcraftandroid.procraft.core.unpackModelArtwork(zipFile.path, dir.path).also { if (!it) store.discard(dir) }
             }
             if (!ok) logRefused(from, uri, zipFile, name, listOf("a model's artwork"), "the model's artwork couldn't be unpacked")
             if (ok) refreshGallery() else message = tr("This file can't be opened.")
@@ -3851,7 +3888,7 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
                 val dir = importFolder()
                 val read = runCatching { zipFile.inputStream().use { io.github.artcraftandroid.procraft.gallery.ArtworkFile.read(it, dir) } }
                 failure = read.exceptionOrNull()
-                (read.getOrNull() == true || importPackage(zipFile, dir)).also { if (!it) dir.deleteRecursively() }
+                (read.getOrNull() == true || importPackage(zipFile, dir)).also { if (!it) store.discard(dir) }
             }
             if (!ok) logRefused(from, uri, zipFile, name, listOf("artworks of ours", "layered packages"), if (noRoom(fullBefore, failure)) "no room to keep it" else "neither read it${failure?.let { " ($it)" } ?: ""}")
             if (ok) refreshGallery() else message = if (noRoom(fullBefore, failure)) NO_ROOM_TO_IMPORT else tr("This file can't be opened.")
@@ -3912,7 +3949,7 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
                 io.github.artcraftandroid.procraft.core.PagesOutcome.Unreadable
             } finally {
                 pages.deleteRecursively()
-            }.also { if (it != io.github.artcraftandroid.procraft.core.PagesOutcome.Imported) dir.deleteRecursively() }
+            }.also { if (it != io.github.artcraftandroid.procraft.core.PagesOutcome.Imported) store.discard(dir) }
         }
         when (outcome) {
             io.github.artcraftandroid.procraft.core.PagesOutcome.Imported -> refreshGallery()
@@ -3940,7 +3977,7 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
                 io.github.artcraftandroid.procraft.core.PsdOutcome.Unreadable
             } finally {
                 temp.delete()
-            }.also { if (it != io.github.artcraftandroid.procraft.core.PsdOutcome.Imported) dir.deleteRecursively() }
+            }.also { if (it != io.github.artcraftandroid.procraft.core.PsdOutcome.Imported) store.discard(dir) }
         }
         when (outcome) {
             io.github.artcraftandroid.procraft.core.PsdOutcome.Imported -> refreshGallery()
@@ -4379,12 +4416,7 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun deleteArtwork(a: Artwork) {
-        viewModelScope.launch {
-            withContext(Dispatchers.IO) { store.delete(a) }
-            refreshGallery()
-        }
-    }
+    fun deleteArtwork(a: Artwork) = deleteEntries(listOf(a))
 
     fun duplicateArtwork(a: Artwork) {
         viewModelScope.launch {
@@ -4394,12 +4426,7 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Stack [s] deleted, with every artwork in it. */
-    fun deleteStack(s: io.github.artcraftandroid.procraft.gallery.Stack) {
-        viewModelScope.launch {
-            withContext(Dispatchers.IO) { store.deleteStack(s) }
-            refreshGallery()
-        }
-    }
+    fun deleteStack(s: io.github.artcraftandroid.procraft.gallery.Stack) = deleteEntries(listOf(s))
 
     /** A copy of stack [s] right after it, each of its artworks copied. */
     fun duplicateStack(s: io.github.artcraftandroid.procraft.gallery.Stack) {
@@ -4667,7 +4694,7 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
      * pointer went down elsewhere (holding the modify button), which the view holding the canvas
      * never passes on.
      */
-    var canvasJoined: ((android.view.MotionEvent) -> Unit)? = null
+    var canvasJoined: ((android.view.MotionEvent, Boolean) -> Unit)? = null
 
     /**
      * The canvas view's own hover handling, for a pen's hover (the window's) kept away from the interface while a
@@ -6890,6 +6917,7 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
         // as much of the picture as the loupe's window shows, around the point
         val n = (PICK_WINDOW_DP * density * per).roundToInt().coerceIn(1, minOf(bitmap.width, bitmap.height))
         val around = Bitmap.createBitmap(bitmap, (x - n / 2).coerceIn(0, bitmap.width - n), (y - n / 2).coerceIn(0, bitmap.height - n), n, n)
+        pickReads.giveWay()
         picking = PickState(at.x, at.y, around.asImageBitmap(), rgb, fromReference = true, lift = loupeLift(pen))
     }
 
@@ -7104,7 +7132,11 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun tapText(at: Offset, taps: Int) {
         val p = windowToCanvas(at) ?: return
-        val chosen = session?.textTap(p.x, p.y, taps.coerceAtLeast(1).toUInt()) ?: return
+        chooseText(session?.textTap(p.x, p.y, taps.coerceAtLeast(1).toUInt()) ?: return)
+    }
+
+    /** The letters the core has [chosen] (first and last), the field's too. */
+    private fun chooseText(chosen: List<UInt>) {
         val text = textField.text
         val (start, end) = chosen.map { textIndexToUtf16(text, it).toInt() }.takeIf { it.size == 2 } ?: return
         changeTextField(TextFieldValue(text, TextRange(start, end)))
@@ -7169,6 +7201,25 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
         val (dx, dy) = (b.x - a.x) to (b.y - a.y)
         val (tx, ty) = if (kotlin.math.abs(det) > 1e-12f) ((m[3] * dx - m[2] * dy) / det) to ((m[0] * dy - m[1] * dx) / det) else dx to dy
         changeText { it.copy(x = it.x + tx, y = it.y + ty) }
+    }
+
+    /**
+     * The handle of the letters chosen (or the caret) a finger at window point [p] takes, within
+     * [reach] pixels of it, unless a side's dot within [sideReach] is nearer.
+     */
+    fun textHandleAt(p: Offset, reach: Float, sideReach: Float): TextHandle? = session?.textHandleAt(p.x, p.y, reach, sideReach, 0f)
+
+    /** A drag of [handle] begins at window point [from]. */
+    fun beginTextHandle(handle: TextHandle, from: Offset): Boolean = session?.textHandleBegin(handle, from.x, from.y) == true
+
+    /** The handle being dragged follows the drag to window point [to]: the letters chosen change. */
+    fun dragTextHandle(to: Offset) {
+        chooseText(session?.textHandleDrag(to.x, to.y) ?: return)
+    }
+
+    /** The text being edited brought up over [bottom] (window pixels), where the keyboard or the sheet covers it; [top] is the bar's foot. */
+    fun keepTextInSight(top: Float, bottom: Float) {
+        if (session?.textKeepInSight(top, bottom) == true) refreshView()
     }
 
     /** The side of the text box whose dot is within [reach] pixels of window point [p], if any. */
@@ -8655,67 +8706,58 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
         setColor(if (hsv[1] > 0f) hsv[0] / 360f else hue, hsv[1], hsv[2])
     }
 
-    /**
-     * Moves the eyedropper to window point ([x], [y]) and reads what is shown there. The reading
-     * happens off the main thread; points that arrive meanwhile replace each other.
-     */
-    fun pickAt(x: Float, y: Float, side: Int) {
-        pendingPick = x to y
-        // the loupe follows the touch at once; the colour under it is read behind it
-        // its loupe on a pen's tip, or clear above a finger, as the touches say it was opened
-        picking = picking?.movedTo(x, y)
-            ?: PickState(x, y, null, null, lift = session?.pickLoupeLift() ?: LOUPE_LIFT_DP)
-        if (pickJob?.isActive == true) return
-        pickJob = viewModelScope.launch {
-            while (true) {
-                val (px, py) = pendingPick ?: break
-                pendingPick = null
-                val s = session ?: break
-                val seen = withContext(Dispatchers.Default) {
-                    // a fault in the core reading it (a model's picture, say) picks nothing, and goes in the log
-                    val read = try {
-                        s.pick(px, py, side.toUInt())
-                    } catch (fault: io.github.artcraftandroid.procraft.core.InternalException) {
-                        AppLog.e("pick", "reading the colour under the eyedropper failed in the core", fault)
-                        null
-                    }
-                    read?.takeIf { it.pixels.size >= it.side.toInt() * it.side.toInt() * 4 }?.let { p ->
-                        val n = p.side.toInt()
-                        val bytes = p.pixels
-                        val argb = IntArray(n * n) { i ->
-                            (0xFF shl 24) or ((bytes[i * 4].toInt() and 0xFF) shl 16) or ((bytes[i * 4 + 1].toInt() and 0xFF) shl 8) or (bytes[i * 4 + 2].toInt() and 0xFF)
-                        }
-                        Bitmap.createBitmap(argb, n, n, Bitmap.Config.ARGB_8888).asImageBitmap() to p.rgb?.toInt()
-                    }
-                }
-                val now = picking ?: break
-                // a newer point is already waiting, or the reference window has the pick now:
-                // this read is stale, and laying it down would pull the loupe back to it
-                if (!now.fromReference && pendingPick == null) {
-                    picking = now.read(seen?.first, seen?.second)
-                }
+    /** The eyedropper's reads: what is shown around a point, its colour and whether that is the current layer's alone. */
+    private val pickReads = PickReads<PickState, Triple<ImageBitmap, Int?, Boolean>>(
+        viewModelScope,
+        read = { x, y -> withContext(Dispatchers.Default) { readPick(x, y) } },
+        landed = { now, (image, rgb, fromLayer) ->
+            now.read(image, rgb, fromLayer).also { read ->
+                if (colorNames && read.names(now)) read.rgb?.let { named -> nameColorSoon { named } }
             }
-        }
+        },
+        show = { picking = it },
+    )
+    private var pickSide = 1
+
+    /** Moves the eyedropper to window point ([x], [y]), shown there at once, and reads what is shown there off the main thread. */
+    fun pickAt(x: Float, y: Float, side: Int) {
+        pickSide = side
+        // its loupe on a pen's tip, or clear above a finger, as the touches say it was opened
+        pickReads.move(x, y) { it?.at(x, y) ?: PickState(x, y, null, null, lift = session?.pickLoupeLift() ?: LOUPE_LIFT_DP) }
     }
 
-    /** The eyedropper lets go: its colour becomes the current one. */
+    private fun readPick(x: Float, y: Float): Triple<ImageBitmap, Int?, Boolean>? {
+        val s = session ?: return null
+        // a fault in the core reading it (a model's picture, say) picks nothing, and goes in the log
+        val p = try {
+            s.pick(x, y, pickSide.toUInt())
+        } catch (fault: io.github.artcraftandroid.procraft.core.InternalException) {
+            AppLog.e("pick", "reading the colour under the eyedropper failed in the core", fault)
+            null
+        }
+        val n = p?.side?.toInt() ?: return null
+        val bytes = p.pixels
+        if (bytes.size < n * n * 4) return null
+        val argb = IntArray(n * n) { i ->
+            (0xFF shl 24) or ((bytes[i * 4].toInt() and 0xFF) shl 16) or ((bytes[i * 4 + 1].toInt() and 0xFF) shl 8) or (bytes[i * 4 + 2].toInt() and 0xFF)
+        }
+        return Triple(Bitmap.createBitmap(argb, n, n, Bitmap.Config.ARGB_8888).asImageBitmap(), p.rgb?.toInt(), p.fromLayer)
+    }
+
+    /** The eyedropper lets go: its colour becomes the current one (a quick tap's once it has been read). */
     fun finishPick() {
         pickNext = false
-        // a quick tap ends before the colour under it has been read: it is taken once it has
-        val job = pickJob
-        if (job?.isActive == true) {
-            viewModelScope.launch {
-                job.join()
-                endPick()
+        if (!pickReads.letGo(::takePick)) {
+            // the Reference window's, read as it moved
+            picking?.takeIf { it.fromReference }?.let {
+                takePick(it)
+                picking = null
             }
-        } else {
-            endPick()
         }
     }
 
-    private fun endPick() {
-        pendingPick = null
-        picking?.rgb?.let {
+    private fun takePick(pick: PickState) {
+        pick.rgb?.let {
             val before = colorRgb()
             setRgb(it)
             // the colour it replaced is the one the colour button's hold goes back to
@@ -8728,11 +8770,10 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
                 select(next)
             }
         }
-        picking = null
     }
 
     fun cancelPick() {
-        pendingPick = null
+        pickReads.cancel()
         picking = null
     }
 
@@ -9309,13 +9350,13 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
      * Names the colour in a message as it changes (Color Description Notifications): at once, or,
      * while it keeps changing, the latest colour at most every [COLOR_NAME_GAP_MS].
      */
-    private fun nameColorSoon() {
+    private fun nameColorSoon(rgb: () -> Int = ::colorRgb) {
         naming?.cancel()
         val wait = (namedAt + COLOR_NAME_GAP_MS - android.os.SystemClock.uptimeMillis()).coerceAtLeast(0L)
         naming = viewModelScope.launch {
             kotlinx.coroutines.delay(wait)
             namedAt = android.os.SystemClock.uptimeMillis()
-            message = io.github.artcraftandroid.procraft.ui.colourName(colorRgb())
+            message = io.github.artcraftandroid.procraft.ui.colourName(rgb())
         }
     }
 
@@ -9420,6 +9461,7 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
         // a dropped colour's fill still being made is undone once it is (the main thread not held)
         if (drops.pending > 0) return drops.afterFills { undo() }
         feedback()
+        if (guideEditing || cropRect != null) return stepEditor(undo = true)
         // a finished text's step goes back to editing that text first, as a step of its own
         if (textInfo == null && !transforming) session?.textUndoLayer()?.let { if (resumeText(it)) return }
         // editing text, a change to its box's width goes back a step at a time, still editing
@@ -9454,6 +9496,24 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
         // the thumbnails of the layers it put back (only those) read again
         if (layersShown) refreshThumbnails()
         refreshModelThumbnails()
+    }
+
+    /**
+     * Undo ([undo]) or redo in the guide editor or Crop and Resize: the core steps the editor's own
+     * changes, the artwork under it staying as it is.
+     */
+    private fun stepEditor(undo: Boolean) {
+        val s = session ?: return
+        val name = if (undo) s.undo() else s.redo()
+        if (name != null) s.stepNotice(undo, name)?.let { showNotice(it) }
+        guideNodeMenu = null
+        refreshView()
+        refreshFlags()
+    }
+
+    /** A slider of the guide editor or of Crop and Resize let go: what it changed is one undo step there. */
+    fun editorLetGo() {
+        session?.editorLetGo()
     }
 
     /** After an undo or redo: the adjustment open as the core has it (Liquify may open or close). */
@@ -9520,6 +9580,7 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
     fun redo() {
         if (drops.pending > 0) return drops.afterFills { redo() }
         feedback()
+        if (guideEditing || cropRect != null) return stepEditor(undo = false)
         if (transforming) return
         if (textInfo != null && stepTextBox(undo = false)) return
         // text being edited is kept first
@@ -10210,6 +10271,8 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
         }
         dropBandTimer?.cancel()
         dropSwatch = swatch
+        // dragged out with □ held, filling goes on once it is dropped
+        dropContinues = session?.colourDragContinues() == true
         dropDot = at to (swatch ?: colorRgb())
         dropBand = DropBand.DRAGGING
         drops.start()
@@ -10303,8 +10366,15 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** The band says the colour was dropped, and offers to go on filling, for a moment. */
+    /** □ was held as the colour was dragged out: Continue filling goes on once it has filled. */
+    private var dropContinues = false
+
+    /**
+     * The band says the colour was dropped, and offers to go on filling, for a moment; or filling
+     * goes on ([dropContinues]).
+     */
     private fun droppedBand() {
+        if (dropContinues) return continueFilling()
         dropBand = DropBand.DROPPED
         dropBandTimer?.cancel()
         dropBandTimer = viewModelScope.launch {
@@ -10599,6 +10669,12 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
         selectionChanged()
     }
 
+    /** Clear held: nothing is selected any more, and the tool closes. */
+    fun clearSelectionAndLeave() {
+        clearSelection()
+        closeSelecting()
+    }
+
     private fun selectionChanged() {
         val s = session ?: return
         hasSelection = s.hasSelection()
@@ -10725,6 +10801,12 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
 
     private inline fun <reified E : Enum<E>> enumPref(key: String, default: E): E =
         transformPrefs.getString(key, null)?.let { name -> enumValues<E>().firstOrNull { it.name == name } } ?: default
+
+    /** Reset held: what is transformed goes back as it was, and the transform ends. */
+    fun resetTransformAndLeave() {
+        transformAction(TransformAction.RESET)
+        switchModes(ModeButton.Transform)
+    }
 
     fun transformAction(action: TransformAction) {
         transformPopup = TransformPopup.NONE
@@ -11044,6 +11126,12 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
     private fun currentFrameLayer(): LayerInfo? = currentFrame?.let { animationFrames.getOrNull(it) }?.let { id -> layers.firstOrNull { it.id == id } }
 
     /** The frame copied; on a held place it splits there, the copy taking over. */
+    /** Add Frame held: a copy of the current frame after it. */
+    fun duplicateCurrentFrame() {
+        stopPlaying()
+        duplicateFrame()
+    }
+
     fun duplicateFrame() {
         frameOptionsOpen = false
         val held = heldPlace

@@ -35,6 +35,7 @@ android {
  */
 val sharedFromApp = listOf(
     "io/github/artcraftandroid/procraft/I18n.kt",
+    "io/github/artcraftandroid/procraft/canvas/JoinedTouch.kt",
     "io/github/artcraftandroid/procraft/canvas/PenKeys.kt",
     "io/github/artcraftandroid/procraft/canvas/PenLean.kt",
     "io/github/artcraftandroid/procraft/canvas/ReferencePicture.kt",
@@ -44,6 +45,7 @@ val sharedFromApp = listOf(
     "io/github/artcraftandroid/procraft/ui/Icons.kt",
     "io/github/artcraftandroid/procraft/ui/Hsv.kt",
     "io/github/artcraftandroid/procraft/canvas/KeptSecond.kt",
+    "io/github/artcraftandroid/procraft/canvas/PickReads.kt",
     "io/github/artcraftandroid/procraft/canvas/PendingBrushes.kt",
     "io/github/artcraftandroid/procraft/gallery/Palette.kt",
     // the one plugin store both interfaces use, and how plugins reach the system (files, folders, the network)
@@ -68,6 +70,8 @@ val sharedFromApp = listOf(
     "io/github/artcraftandroid/procraft/canvas/StrokeSound.kt",
     // a sound picked for a plugin's file control, read into the one kind the plugins take
     "io/github/artcraftandroid/procraft/canvas/SoundDecode.kt",
+    // the touches on a text being edited
+    "io/github/artcraftandroid/procraft/ui/TextTouches.kt",
     // what a selection being made and a transform's nodes show over the canvas
     "io/github/artcraftandroid/procraft/ui/SelectionMarks.kt",
 )

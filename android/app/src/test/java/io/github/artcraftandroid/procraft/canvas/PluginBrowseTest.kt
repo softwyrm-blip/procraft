@@ -1,12 +1,18 @@
 package io.github.artcraftandroid.procraft.canvas
 
+import io.github.artcraftandroid.procraft.core.PluginInfo
 import io.github.artcraftandroid.procraft.core.PluginOffer
 import io.github.artcraftandroid.procraft.core.PluginRegistryInterface
 import io.github.artcraftandroid.procraft.core.RegistryCard
+import io.github.artcraftandroid.procraft.core.PluginSource
+import io.github.artcraftandroid.procraft.core.PluginTurnedOff
 import io.github.artcraftandroid.procraft.core.RegistryList
 import io.github.artcraftandroid.procraft.core.RegistryOffer
 import io.github.artcraftandroid.procraft.core.RegistryPage
 import io.github.artcraftandroid.procraft.core.RegistrySort
+import io.github.artcraftandroid.procraft.core.UpdateFailure
+import io.github.artcraftandroid.procraft.core.UpdateReport
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
@@ -15,6 +21,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.lang.reflect.Proxy
+import kotlin.coroutines.CoroutineContext
 
 /** The plugin store as both interfaces browse it: the list kept then read again, search, a download offered on the import screen before anything is kept, and what Remove and Check for updates tell the store. */
 class PluginBrowseTest {
@@ -46,8 +53,8 @@ class PluginBrowseTest {
             answer(m.name, given)
         } as PluginRegistryInterface
 
-    private fun browse(r: PluginRegistryInterface, told: MutableList<String> = mutableListOf(), offers: MutableList<PluginOffer> = mutableListOf(), installs: IntArray = IntArray(1)) =
-        PluginBrowse(r, CoroutineScope(Dispatchers.Unconfined), tell = { told += it }, offered = { offers += it }, installed = { installs[0]++ }, io = Dispatchers.Unconfined)
+    private fun browse(r: PluginRegistryInterface, told: MutableList<String> = mutableListOf(), offers: MutableList<PluginOffer> = mutableListOf(), installs: IntArray = IntArray(1), keptOff: MutableList<String> = mutableListOf(), keeps: Boolean = true, io: CoroutineDispatcher = Dispatchers.Unconfined) =
+        PluginBrowse(r, CoroutineScope(Dispatchers.Unconfined), tell = { told += it }, offered = { offers += it }, installed = { installs[0]++ }, keepOff = { key -> keptOff += key; keeps }, io = io)
 
     @Test
     fun browseShowsTheListKeptAtOnceThenTheListReadAgain() {
@@ -140,5 +147,127 @@ class PluginBrowseTest {
         b.checkUpdates()
         assertEquals(listOf("1 plugin has an update."), told)
         assertEquals(1, b.updates)
+    }
+
+    @Test
+    fun updateAllTellsWhatWasDoneAndWhichFailedAndReadsThePluginsAgain() {
+        val said = "1 plugin updated.\nAnother wasn't updated: Too big"
+        val told = mutableListOf<String>()
+        val installs = IntArray(1)
+        val r = registry(Calls()) { name, _ ->
+            if (name == "updateAll") UpdateReport(updated = listOf("Hello"), failed = listOf(UpdateFailure("Another", "Too big")), said = said) else null
+        }
+        val b = browse(r, told, installs = installs)
+        b.updateAll()
+        assertEquals(listOf(said), told)
+        assertEquals(1, installs[0])
+        assertFalse(b.updatingAll)
+    }
+
+    @Test
+    fun aPluginTurnedOffAtStartAsBrokenIsKeptAsOffToldOnceAndThePluginsAreReadAgain() {
+        val told = mutableListOf<String>()
+        val keptOff = mutableListOf<String>()
+        val installs = IntArray(1)
+        val r = registry(Calls()) { name, _ -> if (name == "turnOffBroken") listOf(PluginTurnedOff("jane.hello", "jane.hello.on", "Hello 1.0.0 was turned off: Crashes.")) else null }
+        browse(r, told, installs = installs, keptOff = keptOff).start()
+        assertEquals(listOf("jane.hello.on"), keptOff)
+        assertEquals(listOf("Hello 1.0.0 was turned off: Crashes."), told)
+        assertEquals(1, installs[0])
+    }
+
+    /** A dispatcher that runs what it is given only when told to: the disk's work, still waiting. */
+    private class Held : CoroutineDispatcher() {
+        val waiting = ArrayDeque<Runnable>()
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            waiting += block
+        }
+        fun run() {
+            while (true) (waiting.removeFirstOrNull() ?: return).run()
+        }
+    }
+
+    private val brokenHello = PluginTurnedOff("jane.hello", "jane.hello.on", "Hello 1.0.0 was turned off: Crashes.")
+
+    @Test
+    fun aBrokenPluginIsOffByTheTimeTheStartGoesOnWithWhatIsSlowLeftForAfter() {
+        val calls = Calls()
+        val told = mutableListOf<String>()
+        val keptOff = mutableListOf<String>()
+        val held = Held()
+        val r = registry(calls) { name, _ -> if (name == "turnOffBroken") listOf(brokenHello) else null }
+        browse(r, told, keptOff = keptOff, io = held).start()
+        // off before anything else runs: no artwork has opened, so no plugin has started
+        assertEquals(listOf("turnOffBroken"), calls.made)
+        assertTrue("the settings are written off the main thread", keptOff.isEmpty() && told.isEmpty())
+        held.run()
+        assertEquals(listOf("jane.hello.on"), keptOff)
+        assertEquals(listOf("Hello 1.0.0 was turned off: Crashes."), told)
+    }
+
+    @Test
+    fun aBrokenPluginIsDoneOnlyOnceItsBeingOffIsKept() {
+        val order = mutableListOf<String>()
+        val r = registry(Calls()) { name, args ->
+            when (name) {
+                "turnOffBroken", "takeTurnedOff" -> listOf(brokenHello)
+                "refresh" -> list("kept")
+                "offKept" -> null.also { order += "done ${args[0]}" }
+                else -> null
+            }
+        }
+        fun kept(keeps: Boolean) = PluginBrowse(r, CoroutineScope(Dispatchers.Unconfined), tell = {}, offered = {}, installed = {}, keepOff = { order += "kept $it"; keeps }, io = Dispatchers.Unconfined)
+        kept(true).start()
+        assertEquals(listOf("kept jane.hello.on", "done [jane.hello]"), order)
+        order.clear()
+        kept(true).refresh()
+        assertEquals(listOf("kept jane.hello.on", "done [jane.hello]"), order)
+        // the settings couldn't be written: not done, so the next start turns it off and tells it again
+        order.clear()
+        kept(false).start()
+        assertEquals(listOf("kept jane.hello.on"), order)
+    }
+
+    @Test
+    fun theStoreIsReadAgainOnlyWhenAPluginGoesOnOrOffComesOrGoes() {
+        fun info(id: String, on: Boolean = false, version: String = "1.0.0", problem: String? = null) = PluginInfo(
+            id = id, name = id, description = "", source = PluginSource.FILE, holds = emptyList(), version = version,
+            publisher = "", experimental = false, on = on, onKey = "$id.on", problem = problem, controls = emptyList(),
+            brushControls = emptyList(), actions = emptyList(), kinds = emptyList(), layerKinds = emptyList(),
+            permissions = emptyList(), features = emptyList(), top = emptyList(), api = 0u,
+        )
+        val calls = Calls()
+        val b = browse(registry(calls) { _, _ -> null })
+        fun reads(vararg plugins: PluginInfo, restricted: Boolean = false): Int {
+            calls.made.clear()
+            b.follow(plugins.toList(), restricted)
+            return calls.made.count { it == "updates" }
+        }
+        assertEquals(1, reads(info("a")))
+        // a value set: the same plugins
+        assertEquals(0, reads(info("a")))
+        assertTrue(calls.made.isEmpty())
+        assertEquals("turned on", 1, reads(info("a", on = true)))
+        assertEquals("installed", 1, reads(info("a", on = true), info("b")))
+        assertEquals("updated", 1, reads(info("a", on = true), info("b", version = "1.1.0")))
+        assertEquals("removed", 1, reads(info("a", on = true)))
+        assertEquals("Restricted mode", 1, reads(info("a", on = true), restricted = true))
+        assertEquals(0, reads(info("a", on = true), restricted = true))
+    }
+
+    @Test
+    fun aPluginTurnedOffByAReadOfTheListIsKeptAsOffAndTold() {
+        val told = mutableListOf<String>()
+        val keptOff = mutableListOf<String>()
+        val r = registry(Calls()) { name, _ ->
+            when (name) {
+                "refresh" -> list("kept")
+                "takeTurnedOff" -> listOf(PluginTurnedOff("jane.hello", "jane.hello.on", "Hello 1.0.0 was turned off: Crashes."))
+                else -> null
+            }
+        }
+        browse(r, told, keptOff = keptOff).refresh()
+        assertEquals(listOf("jane.hello.on"), keptOff)
+        assertEquals(listOf("Hello 1.0.0 was turned off: Crashes."), told)
     }
 }
