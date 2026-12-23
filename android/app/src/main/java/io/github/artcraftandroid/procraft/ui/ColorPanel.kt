@@ -998,6 +998,8 @@ private fun Disc(c: ColorPick, compact: Boolean = false, short: Boolean = false,
                         tappedAt.isSpecified &&
                         down.uptimeMillis - tappedMs <= viewConfiguration.doubleTapTimeoutMillis &&
                         (down.position - tappedAt).getDistance() <= viewConfiguration.touchSlop * 2
+                    // the snap holds only while this touch stays put: dragging lets go of it
+                    var snapped = snap
                     // put back if a second finger makes it a pinch
                     val before = Triple(hue, sat, bri)
                     fun send(p: Offset) {
@@ -1005,7 +1007,7 @@ private fun Disc(c: ColorPick, compact: Boolean = false, short: Boolean = false,
                         if (onRing) {
                             val turn = (atan2(-d.y, d.x) / (2f * PI.toFloat()) + 1f) % 1f
                             pick.setHsv(hueAt(HueControl.RING, turn), sat, bri)
-                        } else if (snap) {
+                        } else if (snapped) {
                             val r = discEdge
                             val snapped = colourModelDiscSnap(ColourModel.HSB, hue, sat, bri, d.x / r, d.y / r)
                             pick.setHsv(hue, snapped[1], snapped[2])
@@ -1024,17 +1026,33 @@ private fun Disc(c: ColorPick, compact: Boolean = false, short: Boolean = false,
                     while (true) {
                         val event = awaitPointerEvent()
                         if (event.changes.count { it.pressed } >= 2) {
-                            pick.setHsv(before.first, before.second, before.third)
-                            discPinch(event, zoom, scope) { grown = it }
-                            tappedAt = Offset.Unspecified
-                            return@awaitEachGesture
+                            // a second finger alone puts nothing back: only a spread that
+                            // really changes is a pinch, and then the colour goes back first
+                            if (awaitDiscPinch(event, zoom, scope, viewConfiguration.touchSlop, { grown = it }) {
+                                    pick.setHsv(before.first, before.second, before.third)
+                                }) {
+                                tappedAt = Offset.Unspecified
+                                return@awaitEachGesture
+                            }
+                            val still = currentEvent.changes.firstOrNull { it.id == down.id && it.pressed }
+                            if (still == null) {
+                                upMs = currentEvent.changes.maxOfOrNull { it.uptimeMillis } ?: upMs
+                                break
+                            }
+                            upMs = still.uptimeMillis
+                            moved = moved || (still.position - down.position).getDistance() > viewConfiguration.touchSlop
+                            snapped = discSnapHolds(snapped, (still.position - down.position).getDistance(), viewConfiguration.touchSlop)
+                            if (!snapped) send(still.position)
+                            continue
                         }
                         val ch = event.changes.firstOrNull { it.id == down.id } ?: break
                         upMs = ch.uptimeMillis
                         if (!ch.pressed) break
                         moved = moved || (ch.position - down.position).getDistance() > viewConfiguration.touchSlop
-                        // (a double-tap's second touch stays snapped)
-                        if (!snap) send(ch.position)
+                        // a double-tap's second touch stays snapped only while it stays put;
+                        // dragging past the slop lets go and the pick follows the touch
+                        snapped = discSnapHolds(snapped, (ch.position - down.position).getDistance(), viewConfiguration.touchSlop)
+                        if (!snapped) send(ch.position)
                         ch.consume()
                     }
                     if (!onRing && !moved && !snap) {
@@ -1081,6 +1099,43 @@ private val DiscZoom = discZoom()
 
 /** How firmly the disc springs to its size or grown as a pinch on it ends: about 0.3 s, half damped. */
 private const val DISC_SETTLE_STIFFNESS = 438.6f
+
+/**
+ * A second finger has landed on the disc picker in [first] while the first was picking. It is a
+ * pinch only once the fingers' spread changes by more than [touchSlop] ([discPinchConfirmed]):
+ * then [onPinch] hears of it (the colour goes back to before the drag) and [discPinch] takes the
+ * rest of the touch, and this returns true. If a finger lifts before that — a palm's edge, a stray
+ * touch — nothing is put back, the remaining touch goes on picking, and this returns false with
+ * that touch still down in the current event, or none.
+ */
+private suspend fun AwaitPointerEventScope.awaitDiscPinch(
+    first: PointerEvent,
+    zoom: Animatable<Float, AnimationVector1D>,
+    scope: CoroutineScope,
+    touchSlop: Float,
+    onGrown: (Boolean) -> Unit,
+    onPinch: () -> Unit,
+): Boolean {
+    val fingers = first.changes.filter { it.pressed }.take(2).map { it.id }
+    fun spread(e: PointerEvent): Float? {
+        val at = fingers.map { id -> e.changes.firstOrNull { it.id == id && it.pressed }?.position ?: return null }
+        return (at[0] - at[1]).getDistance()
+    }
+    first.changes.forEach { it.consume() }
+    val start = spread(first) ?: return false
+    var event = first
+    while (true) {
+        val now = spread(event)
+        if (now != null && discPinchConfirmed(start, now, touchSlop)) {
+            onPinch()
+            discPinch(event, zoom, scope, onGrown)
+            return true
+        }
+        if (now == null) return false
+        event = awaitPointerEvent()
+        event.changes.forEach { it.consume() }
+    }
+}
 
 /**
  * A pinch on the disc picker, its second finger just down in [first]: the disc's scale follows the
@@ -1179,6 +1234,8 @@ private fun ModelDisc(m: ModelColor, compact: Boolean, short: Boolean) {
                         tappedAt.isSpecified &&
                         down.uptimeMillis - tappedMs <= viewConfiguration.doubleTapTimeoutMillis &&
                         (down.position - tappedAt).getDistance() <= viewConfiguration.touchSlop * 2
+                    // the snap holds only while this touch stays put: dragging lets go of it
+                    var snapped = snap
                     // put back if a second finger makes it a pinch
                     val before = now.copyOf()
                     fun send(p: Offset) {
@@ -1189,7 +1246,7 @@ private fun ModelDisc(m: ModelColor, compact: Boolean, short: Boolean) {
                             pick.set(floatArrayOf(colourModelRingHue(model, turnAt), was[1], was[2]))
                         } else {
                             val r = discEdge
-                            val picked = if (snap) colourModelDiscSnap(model, was[0], was[1], was[2], d.x / r, d.y / r) else colourModelDiscPick(model, was[0], was[1], was[2], d.x / r, d.y / r)
+                            val picked = if (snapped) colourModelDiscSnap(model, was[0], was[1], was[2], d.x / r, d.y / r) else colourModelDiscPick(model, was[0], was[1], was[2], d.x / r, d.y / r)
                             pick.set(picked.toFloatArray())
                         }
                     }
@@ -1199,17 +1256,33 @@ private fun ModelDisc(m: ModelColor, compact: Boolean, short: Boolean) {
                     while (true) {
                         val event = awaitPointerEvent()
                         if (event.changes.count { it.pressed } >= 2) {
-                            pick.set(before)
-                            discPinch(event, zoom, scope) { grown = it }
-                            tappedAt = Offset.Unspecified
-                            return@awaitEachGesture
+                            // a second finger alone puts nothing back: only a spread that
+                            // really changes is a pinch, and then the colour goes back first
+                            if (awaitDiscPinch(event, zoom, scope, viewConfiguration.touchSlop, { grown = it }) {
+                                    pick.set(before)
+                                }) {
+                                tappedAt = Offset.Unspecified
+                                return@awaitEachGesture
+                            }
+                            val still = currentEvent.changes.firstOrNull { it.id == down.id && it.pressed }
+                            if (still == null) {
+                                upMs = currentEvent.changes.maxOfOrNull { it.uptimeMillis } ?: upMs
+                                break
+                            }
+                            upMs = still.uptimeMillis
+                            moved = moved || (still.position - down.position).getDistance() > viewConfiguration.touchSlop
+                            snapped = discSnapHolds(snapped, (still.position - down.position).getDistance(), viewConfiguration.touchSlop)
+                            if (!snapped) send(still.position)
+                            continue
                         }
                         val ch = event.changes.firstOrNull { it.id == down.id } ?: break
                         upMs = ch.uptimeMillis
                         if (!ch.pressed) break
                         moved = moved || (ch.position - down.position).getDistance() > viewConfiguration.touchSlop
-                        // (a double-tap's second touch stays snapped)
-                        if (!snap) send(ch.position)
+                        // a double-tap's second touch stays snapped only while it stays put;
+                        // dragging past the slop lets go and the pick follows the touch
+                        snapped = discSnapHolds(snapped, (ch.position - down.position).getDistance(), viewConfiguration.touchSlop)
+                        if (!snapped) send(ch.position)
                         ch.consume()
                     }
                     if (!onRing && !moved && !snap) {
