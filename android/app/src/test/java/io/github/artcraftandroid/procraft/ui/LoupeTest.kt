@@ -43,6 +43,7 @@ class LoupeTest {
         assertEquals(520f, landed.y)
         assertEquals(0x445566, landed.rgb)
         assertEquals(0f, landed.lift)
+    }
 
     /** A second finger's tap switches the eyedropper to the current layer alone: the notice says which. */
     @Test
