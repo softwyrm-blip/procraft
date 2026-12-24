@@ -1002,6 +1002,10 @@ impl CanvasSession {
 const ROTATE_LIFT: f32 = 34.5;
 const TURN_DROP: f32 = 35.5;
 const GRAB_RADIUS: f32 = 37.5;
+/// Inside the box a node takes a touch only this near (points), and no nearer than a third of
+/// the box's shorter side: with the full [`GRAB_RADIUS`] a narrow box has no inside left that
+/// moves its content, every point of it being within reach of some corner or edge node.
+const INSIDE_GRAB_RADIUS: f32 = 24.0;
 const MESH_GRAB_RADIUS: f32 = 15.0;
 
 /// The transform box on screen, in window pixels (x, y pairs): its corners (top left, top right,
@@ -1059,8 +1063,34 @@ pub fn screen_box(corners: Vec<f32>, view: Vec<f32>, density: f32) -> Option<Scr
     })
 }
 
+/// Whether window point (`x`, `y`) lies inside the quad `corners` (x, y pairs, in order, as
+/// turned or distorted as it is), and the quad's shorter side in window pixels.
+fn inside_box(corners: &[f32], x: f32, y: f32) -> Option<(bool, f32)> {
+    let pts: Vec<(f32, f32)> = corners.as_chunks::<2>().0.iter().take(4).map(|&[px, py]| (px, py)).collect();
+    let [c0, c1, c2, c3] = pts[..] else { return None };
+    let quad = [c0, c1, c2, c3];
+    let shorter = (0..4).map(|i| {
+        let (ax, ay) = quad[i];
+        let (bx, by) = quad[(i + 1) % 4];
+        (bx - ax).hypot(by - ay)
+    });
+    let shorter = shorter.fold(f32::INFINITY, f32::min);
+    // a ray to the right crosses the quad's edges an odd number of times from inside
+    let mut inside = false;
+    for i in 0..4 {
+        let (ax, ay) = quad[i];
+        let (bx, by) = quad[(i + 1) % 4];
+        if (ay > y) != (by > y) && x < ax + (y - ay) * (bx - ax) / (by - ay) {
+            inside = !inside;
+        }
+    }
+    Some((inside, shorter))
+}
+
 /// The handle a touch at window point (`x`, `y`) takes on the box `shown`: the nearest node within
-/// reach, otherwise a move.
+/// reach, otherwise a move. Inside the box a node must be landed on closely (see
+/// [`INSIDE_GRAB_RADIUS`]), so dragging the content itself stays reachable however narrow the
+/// box is; outside it the full reach stands, for a finger taking a node from beside the box.
 #[uniffi::export]
 pub fn handle_at(shown: ScreenBox, x: f32, y: f32, density: f32) -> TransformHandle {
     let point = |v: &[f32], i: usize| Some((*v.get(2 * i)?, *v.get(2 * i + 1)?));
@@ -1076,8 +1106,12 @@ pub fn handle_at(shown: ScreenBox, x: f32, y: f32, density: f32) -> TransformHan
         .into_iter()
         .filter_map(|(h, at)| at.map(|(px, py)| (h, (px - x).hypot(py - y))))
         .min_by(|a, b| a.1.total_cmp(&b.1));
+    let reach = match inside_box(&shown.corners, x, y) {
+        Some((true, shorter)) => (shorter / density / 3.0).min(INSIDE_GRAB_RADIUS) * density,
+        _ => GRAB_RADIUS * density,
+    };
     match nearest {
-        Some((h, d)) if d <= GRAB_RADIUS * density => h,
+        Some((h, d)) if d <= reach => h,
         _ => TransformHandle::Move,
     }
 }
@@ -1314,5 +1348,32 @@ mod handles {
         );
         assert_eq!(mesh_handle_at(mesh.clone(), view.clone(), 31.0, 31.0, 1.0, false), TransformHandle::Move);
         assert_eq!(mesh_handle_at(mesh, view, 31.0, 31.0, 1.0, true), TransformHandle::Mesh { index: 5 });
+    }
+
+    /// A narrow box (a tall, thin selection) keeps an inside that moves: its middle is a move
+    /// however near the side nodes it sits, while a node landed on closely is still taken, and
+    /// from outside the box a node's reach is what it always was.
+    #[test]
+    fn a_narrow_box_can_still_be_dragged_by_its_inside() {
+        let view = vec![1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+        let narrow = screen_box(vec![0.0, 0.0, 40.0, 0.0, 40.0, 300.0, 0.0, 300.0], view.clone(), 1.0).unwrap();
+        // the middle and the strip down it move, though every point is within the old reach
+        // of a corner or an edge node
+        for (x, y) in [(20.0, 150.0), (20.0, 60.0), (20.0, 240.0), (20.0, 20.0), (16.0, 150.0)] {
+            assert_eq!(handle_at(narrow.clone(), x, y, 1.0), TransformHandle::Move, "({x}, {y})");
+        }
+        // landed on closely, the corner and the side node are still taken from inside
+        assert_eq!(handle_at(narrow.clone(), 4.0, 5.0, 1.0), TransformHandle::Corner { index: 0 });
+        assert_eq!(handle_at(narrow.clone(), 6.0, 150.0, 1.0), TransformHandle::Edge { index: 3 });
+        // from outside, the full reach stands: beside the side node is its, far off is a move
+        assert_eq!(handle_at(narrow.clone(), -30.0, 150.0, 1.0), TransformHandle::Edge { index: 3 });
+        assert_eq!(handle_at(narrow, -60.0, 150.0, 1.0), TransformHandle::Move);
+
+        // a roomy box: 30 points from a corner inside moves, the same distance outside takes it
+        let roomy = screen_box(vec![0.0, 0.0, 400.0, 0.0, 400.0, 400.0, 0.0, 400.0], view, 1.0).unwrap();
+        let diag = 30.0 / std::f32::consts::SQRT_2;
+        assert_eq!(handle_at(roomy.clone(), diag, diag, 1.0), TransformHandle::Move);
+        assert_eq!(handle_at(roomy.clone(), -diag, -diag, 1.0), TransformHandle::Corner { index: 0 });
+        assert_eq!(handle_at(roomy, 200.0, 200.0, 1.0), TransformHandle::Move);
     }
 }

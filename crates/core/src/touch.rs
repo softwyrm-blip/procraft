@@ -181,8 +181,12 @@ const NODE_SLOP: f32 = 10.0;
 const POUR_SLOP: f32 = 15.0;
 pub(crate) const POUR_SLIDE_GENTLER: f32 = 2.7;
 
-/// A transform's touch moved this far (points) drags what it took (a selection's too).
+/// A selection's touch moved this far (points) is a drag, not a tap.
 const TRANSFORM_SLOP: f32 = 15.0;
+/// A transform's touch moved this far (points) drags what it took. Shorter than a selection's:
+/// the drag counts from where the touch went down, so all this decides is tap against drag, and
+/// a small move of the content must not need a long run-up first.
+const TRANSFORM_DRAG_SLOP: f32 = 8.0;
 /// A touch on perspective blur's puck moved this far (points) drags it.
 const PUCK_SLOP: f32 = 10.0;
 /// A touch on the guide editor's canvas moved this far (points) drags the handle it took; less,
@@ -2583,10 +2587,11 @@ impl CanvasSession {
             }
             Mode::Transform if id == t.stroke_pointer => {
                 let handle = t.transform_handle;
-                if !t.transform_grabbed && dist(at, t.down_at) > TRANSFORM_SLOP * t.scale {
-                    // the drag counts from where it was recognised, as the slop is used up
+                if !t.transform_grabbed && dist(at, t.down_at) > TRANSFORM_DRAG_SLOP * t.scale {
+                    // the drag counts from where the touch went down, so the content follows
+                    // the whole movement, the run-up to recognising the drag included
                     t.transform_grabbed = true;
-                    self.transform_grab(handle, at.0, at.1);
+                    self.transform_grab(handle, t.down_at.0, t.down_at.1);
                 }
                 if t.transform_grabbed {
                     drop(t);
@@ -7853,12 +7858,43 @@ mod tests {
             let b = s.shared.lock().transform_box().map(|b| b.corners).unwrap_or_default();
             (b.first().copied(), b.get(1).copied())
         };
-        // the top left corner dragged up and left goes with the touch from where the drag began
+        // the top left corner dragged up and left goes with the touch the whole way it went,
+        // the run-up to recognising the drag included
         s.touch_down(1, PointerKind::Finger, at(100.0, 100.0, 0.0));
         s.touch_move(1, at(70.0, 80.0, 16.0));
         s.touch_move(1, at(50.0, 60.0, 32.0));
         s.touch_up(1, at(50.0, 60.0, 48.0));
-        assert_eq!(corner(&s), (Some(80.0), Some(80.0)));
+        assert_eq!(corner(&s), (Some(50.0), Some(60.0)));
+        s.set_touch_transforming(None);
+    }
+
+    /// A narrow box dragged by its inside moves with a short drag, the whole distance it went:
+    /// no long run-up before anything happens, and none of the movement eaten. A tap inside it
+    /// is still a tap (a pixel's nudge), not a drag.
+    #[test]
+    fn a_short_drag_inside_a_narrow_box_moves_it_the_whole_way() {
+        use procraft_engine::transform::Transform;
+        let s = session();
+        s.set_display_scale(1.0);
+        {
+            let mut st = s.shared.lock();
+            st.view = Some(procraft_engine::view::View::from_affine(procraft_engine::geom::Affine::IDENTITY));
+            st.transform = Some(Transform::new(100.0, 100.0, 40.0, 300.0, Vec::new()));
+        }
+        s.set_touch_transforming(Some(TransformTouch { advanced_mesh: false }));
+        let corner = |s: &CanvasSession| {
+            let b = s.shared.lock().transform_box().map(|b| b.corners).unwrap_or_default();
+            (b.first().copied(), b.get(1).copied())
+        };
+        // ten points across from the middle of the narrow box: it moves ten points
+        s.touch_down(1, PointerKind::Stylus, at(120.0, 250.0, 0.0));
+        s.touch_move(1, at(130.0, 250.0, 16.0));
+        s.touch_up(1, at(130.0, 250.0, 32.0));
+        assert_eq!(corner(&s), (Some(110.0), Some(100.0)));
+        // a tap in the middle nudges a pixel towards it, and opens no numbers
+        s.touch_down(1, PointerKind::Stylus, at(135.0, 250.0, 100.0));
+        let out = s.touch_up(1, at(135.0, 250.0, 150.0));
+        assert!(!out.iter().any(|c| matches!(c, TouchCommand::TransformNumeric { .. })), "{out:?}");
         s.set_touch_transforming(None);
     }
 
