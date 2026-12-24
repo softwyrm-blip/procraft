@@ -13,7 +13,7 @@
 - 自动构建：`.github/workflows/theme-apk.yml`（Actions 页 → Theme APK）
 - 安装包文件名：`procraft-theme-<版本>-arm64.apk`，约 318 MB，仅安卓 arm64
 - 改版版本号规则：上游 `X.Y.Z-xxx` → 改版 `X.Y.Z-theme.<rev>`，rev 取 `(运行号-1) % 98 + 1`，versionCode 随 rev 增大
-- **最新发布**：见文末最新一节（截至 2026-12-23 下午为 `theme-0.0.9-theme.37-37`，`update.json` 已指向 `0.0.9-theme.37`；已合并上游至 `e7e5fe7b`，含六主题：奶油玫瑰 / 铃兰蓝 / 抹茶奶绿 / 蜜桃乌龙 / 香芋奶盖 / 彩虹雪酪，以及汉化、内置更新、笔刷收藏、对比度自检等）
+- **最新发布**：见文末最新一节（截至 2026-12-24 晚为 `theme-0.0.9-theme.38-38`，`update.json` 已指向 `0.0.9-theme.38`；已合并上游至 `e7e5fe7b`（其后上游又有新提交，留待周检合并），含六主题：奶油玫瑰 / 铃兰蓝 / 抹茶奶绿 / 蜜桃乌龙 / 香芋奶盖 / 彩虹雪酪，以及汉化、内置更新、笔刷收藏、对比度自检等）
 - 主题对比度自检：`python tools/theme_contrast.py`（六主题共 150 项，0 failed 才算过；改 `Theme.kt` 颜色后务必先跑它）
 - 上游文档：`README.md`、`docs/plugins.md`、`docs/icons/STYLE_GUIDE.md`；翻译检查工具 `python tools/check_i18n.py --catalog --complete`
 
@@ -285,4 +285,4 @@
    - **根因（上游原版逻辑，fork 未改过；核实上游最新代码同样如此）**：`crates/core/src/transform.rs` 的 `handle_at()` 规定最近节点距离 ≤ `GRAB_RADIUS`（37.5pt）就抓节点、否则才是 Move。窄框内部几乎所有点都在某个角/边节点的 37.5pt 内，Move 不可达。另外 `crates/core/src/touch.rs` 的变换拖动要先拖过 15pt 才识别，且从识别点起算位移，前 15pt 没反应、位移被吃掉，小幅挪动尤其难受。
    - **修复**：`handle_at()` 先判断触点是否在变换框四边形内（射线法，框旋转/扭曲都成立）。框内节点抓取半径改为 `min(24pt, 框短边/3)`，框越窄半径越小、中间始终留得出移动区；框外保持 37.5pt 不变，手指从框外抓节点、旋转/转框节点不受影响。`touch.rs` 新增变换专用阈值 `TRANSFORM_DRAG_SLOP = 8pt`（选区共用的 `TRANSFORM_SLOP = 15pt` 未动），识别后用落点 `down_at` 做 `transform_grab` 再拖到当前点，总位移不被吃掉、内容跟手；点节点弹数字、点 Move 微移 1px 的 tap 判定不变。warp 的 `mesh_handle_at` 半径本就是 15pt，未动；Pocket 共用同一套 core 触摸逻辑，自动受益。未改笔压/绘画手感，未新增主题，未合并上游（上游领先的约 110 个提交留给周检单独处理）。
    - **测试**：新增 `a_narrow_box_can_still_be_dragged_by_its_inside`（40×300 窄框中心及内部多点为 Move、贴近角/边仍抓节点、框外近边仍为 Edge、大框内距角 30pt 为 Move 而框外 30pt 为 Corner）与 `a_short_drag_inside_a_narrow_box_moves_it_the_whole_way`（窄框内拖 10pt 移动整整 10pt、轻点仍是微移不弹数字）；既有 `after_a_warp_the_other_kinds_drag_the_box_s_nodes` 预期按新行为更新（角点跟随整段位移，不再少走识别前的距离）。本地 `cargo fmt --check` 通过，低内存参数定向 Rust 测试通过；本地无 Java，Android 靠 CI/Theme APK 构建验证。
-   - **发布**：随 Theme APK 手动构建发布为 theme.38（结果以 Actions/Release/`update.json` 为准，旧 queued run 26 未动）。主人更新后请真机确认：窄选区进变换后在框内拖动能直接移动、贴近角点拖动仍能缩放、框外抓节点照常、小幅挪动跟手不迟滞。修完另给上游提 issue 说明根因与修法（不附主人视频）。
+   - **发布**：提交 `6f6a9c38`；Theme APK run 38（`51605973518`）成功，发布 `theme-0.0.9-theme.38-38`（2026-12-24 晚），APK `procraft-theme-0.0.9-theme.38-arm64.apk`（335,798,863 字节，SHA-256 `b2b63fd9347357f41f9590074a4f2e5c7918550519749bc33c4257c605e53300`），workflow 已把 `update.json` 更新到 `0.0.9-theme.38`（manifest 提交 `d41b0b39`），latest Release 已核实为该 tag。旧 queued run 26 未动。已给上游提 issue #650（https://github.com/bearcraft-studios/procraft/issues/650，含复现/根因/修法，未附主人视频）。主人更新后请真机确认：窄选区进变换后在框内拖动能直接移动、贴近角点拖动仍能缩放、框外抓节点照常、小幅挪动跟手不迟滞。
