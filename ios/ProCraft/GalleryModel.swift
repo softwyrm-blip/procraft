@@ -317,7 +317,7 @@ final class GalleryModel {
     /// time it is picked.
     func open(_ a: GalleryArtwork, animated: AnimatedFormat? = nil, anyway: Bool = false) {
         // one at a time: a second session on it would leave the screen on the first
-        guard !loadingArtwork else { return }
+        guard !loadingArtwork, !OpenCanvas.shared.opening else { return }
         loadingArtwork = true
         // off the main thread: a large artwork takes a while to read, and the gallery says so
         opener.async { [weak self] in
@@ -1041,6 +1041,10 @@ final class GalleryModel {
         let began = Date()
         let session: CanvasSession
         do {
+            // (a model's artwork whole, as sharing it open does: a package would leave the model out)
+            if format == "ProCraft", try shareModelArtwork(dir: a.dir, path: url.path) {
+                return true
+            }
             session = try CanvasSession.open(dir: a.dir)
         } catch {
             AppLog.warn("ProCraft", "an artwork couldn't be opened to be written as \(format): \(error)")
