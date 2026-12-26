@@ -21,6 +21,45 @@ class PickerTouchTest {
         assertFalse(discSnapHolds(snapped = false, dragged = 0f, touchSlop = 18f))
     }
 
+    /** A brief, still touch arms the snap; a long-held or dragged one does not. */
+    @Test
+    fun onlyABriefStillTouchArmsTheSnap() {
+        assertTrue(discTapArmsSnap(durationMs = 80, moved = false, doubleTapTimeoutMs = 300))
+        assertTrue(discTapArmsSnap(durationMs = 300, moved = false, doubleTapTimeoutMs = 300))
+        // a pen held on the disc in a slow drag, then dropping out, is no tap
+        assertFalse(discTapArmsSnap(durationMs = 900, moved = false, doubleTapTimeoutMs = 300))
+        assertFalse(discTapArmsSnap(durationMs = 80, moved = true, doubleTapTimeoutMs = 300))
+    }
+
+    /** A deliberate double-tap — brief first tap, real gap, near it — snaps. */
+    @Test
+    fun aDeliberateDoubleTapSnaps() {
+        assertTrue(
+            discDoubleTapSnaps(gapMs = 120, distance = 10f, touchSlop = 18f, minGapMs = 50, doubleTapTimeoutMs = 300),
+        )
+        assertTrue(
+            discDoubleTapSnaps(gapMs = 300, distance = 36f, touchSlop = 18f, minGapMs = 50, doubleTapTimeoutMs = 300),
+        )
+    }
+
+    /** A pen reconnecting at once after dropping out is no double-tap, however near it lands. */
+    @Test
+    fun anInstantReconnectIsNoDoubleTap() {
+        assertFalse(
+            discDoubleTapSnaps(gapMs = 0, distance = 2f, touchSlop = 18f, minGapMs = 50, doubleTapTimeoutMs = 300),
+        )
+        assertFalse(
+            discDoubleTapSnaps(gapMs = 50, distance = 2f, touchSlop = 18f, minGapMs = 50, doubleTapTimeoutMs = 300),
+        )
+        // nor is a slow second tap, or one landing far from the first
+        assertFalse(
+            discDoubleTapSnaps(gapMs = 301, distance = 2f, touchSlop = 18f, minGapMs = 50, doubleTapTimeoutMs = 300),
+        )
+        assertFalse(
+            discDoubleTapSnaps(gapMs = 120, distance = 37f, touchSlop = 18f, minGapMs = 50, doubleTapTimeoutMs = 300),
+        )
+    }
+
     /** A second finger merely landing is no pinch, however it sits; the colour is not put back. */
     @Test
     fun aSecondFingerLandingIsNoPinch() {

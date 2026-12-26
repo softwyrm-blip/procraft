@@ -1011,8 +1011,13 @@ private fun Disc(c: ColorPick, compact: Boolean = false, short: Boolean = false,
                     val onRing = (down.position - centre).getDistance() > maxOf(((discRadius + ringInner) / 2).toPx(), discEdge)
                     val snap = !onRing &&
                         tappedAt.isSpecified &&
-                        down.uptimeMillis - tappedMs <= viewConfiguration.doubleTapTimeoutMillis &&
-                        (down.position - tappedAt).getDistance() <= viewConfiguration.touchSlop * 2
+                        discDoubleTapSnaps(
+                            gapMs = down.uptimeMillis - tappedMs,
+                            distance = (down.position - tappedAt).getDistance(),
+                            touchSlop = viewConfiguration.touchSlop,
+                            minGapMs = maxOf(viewConfiguration.doubleTapMinTimeMillis, DISC_DOUBLE_TAP_MIN_GAP_MS),
+                            doubleTapTimeoutMs = viewConfiguration.doubleTapTimeoutMillis,
+                        )
                     // the snap holds only while this touch stays put: dragging lets go of it
                     var snapped = snap
                     // put back if a second finger makes it a pinch
@@ -1070,7 +1075,9 @@ private fun Disc(c: ColorPick, compact: Boolean = false, short: Boolean = false,
                         if (!snapped) send(ch.position)
                         ch.consume()
                     }
-                    if (!onRing && !moved && !snap) {
+                    if (!onRing && !snap &&
+                        discTapArmsSnap(upMs - down.uptimeMillis, moved, viewConfiguration.doubleTapTimeoutMillis)
+                    ) {
                         tappedAt = down.position
                         tappedMs = upMs
                     } else {
@@ -1247,8 +1254,13 @@ private fun ModelDisc(m: ModelColor, compact: Boolean, short: Boolean) {
                     val onRing = (down.position - centre).getDistance() > maxOf(((discRadius + ringInner) / 2).toPx(), discEdge)
                     val snap = !onRing &&
                         tappedAt.isSpecified &&
-                        down.uptimeMillis - tappedMs <= viewConfiguration.doubleTapTimeoutMillis &&
-                        (down.position - tappedAt).getDistance() <= viewConfiguration.touchSlop * 2
+                        discDoubleTapSnaps(
+                            gapMs = down.uptimeMillis - tappedMs,
+                            distance = (down.position - tappedAt).getDistance(),
+                            touchSlop = viewConfiguration.touchSlop,
+                            minGapMs = maxOf(viewConfiguration.doubleTapMinTimeMillis, DISC_DOUBLE_TAP_MIN_GAP_MS),
+                            doubleTapTimeoutMs = viewConfiguration.doubleTapTimeoutMillis,
+                        )
                     // the snap holds only while this touch stays put: dragging lets go of it
                     var snapped = snap
                     // put back if a second finger makes it a pinch
@@ -1300,7 +1312,9 @@ private fun ModelDisc(m: ModelColor, compact: Boolean, short: Boolean) {
                         if (!snapped) send(ch.position)
                         ch.consume()
                     }
-                    if (!onRing && !moved && !snap) {
+                    if (!onRing && !snap &&
+                        discTapArmsSnap(upMs - down.uptimeMillis, moved, viewConfiguration.doubleTapTimeoutMillis)
+                    ) {
                         tappedAt = down.position
                         tappedMs = upMs
                     } else {

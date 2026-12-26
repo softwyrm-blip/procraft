@@ -1042,6 +1042,12 @@ const ROTATE_LIFT: f32 = 34.5;
 const TURN_DROP: f32 = 35.5;
 const GRAB_RADIUS: f32 = 37.5;
 const MESH_GRAB_RADIUS: f32 = 15.0;
+/// A box whose shorter side shows narrower than this (points) is tiny: inside it every touch
+/// moves, and its nodes are taken from outside (or after zooming in). At this width the move
+/// strip the inside reach leaves is a third of the side — about 13 points, as narrow as a pen
+/// can aim at; below it the strip shrinks past aiming and a drag meant to move keeps landing
+/// on a corner or an edge node and scaling instead.
+const TINY_BOX_SIDE: f32 = 40.0;
 
 /// The transform box on screen, in window pixels (x, y pairs): its corners (top left, top right,
 /// bottom right, bottom left), the middles of its edges (top, right, bottom, left), the rotate node
@@ -1110,22 +1116,32 @@ fn inside(corners: &[f32], x: f32, y: f32) -> bool {
     points.iter().zip(next).filter(|sides| crossed(*sides)).count() % 2 == 1
 }
 
-/// How near a corner or an edge's node a touch inside the box must land to take it (window pixels):
-/// as outside, but in a narrow box a third of its shorter side, so its middle still moves it.
-fn reach_inside(shown: &ScreenBox, density: f32) -> f32 {
+/// The box's shorter side as shown (window pixels): between opposite edges' middles, so a
+/// turned or distorted box measures as it looks.
+fn short_side(shown: &ScreenBox) -> f32 {
     let (points, _) = shown.edges.as_chunks::<2>();
     let across = |a: usize, b: usize| {
         points.get(a).zip(points.get(b)).map_or(f32::MAX, |(a, b)| (a[0] - b[0]).hypot(a[1] - b[1]))
     };
-    (GRAB_RADIUS * density).min(across(0, 2).min(across(1, 3)) / 3.0)
+    across(0, 2).min(across(1, 3))
+}
+
+/// How near a corner or an edge's node a touch inside the box must land to take it (window pixels):
+/// as outside, but in a narrow box a third of its shorter side, so its middle still moves it.
+fn reach_inside(shown: &ScreenBox, density: f32) -> f32 {
+    (GRAB_RADIUS * density).min(short_side(shown) / 3.0)
 }
 
 /// The handle a touch at window point (`x`, `y`) takes on the box `shown`: the nearest node within
 /// reach, otherwise a move. Inside a narrow box a node's reach shrinks with the box (see
 /// [`reach_inside`]), so dragging the content itself stays reachable however narrow the box is;
+/// inside a tiny box (see [`TINY_BOX_SIDE`]) every touch moves, its nodes taken from outside;
 /// outside it the full reach stands, for a finger taking a node from beside the box.
 #[uniffi::export]
 pub fn handle_at(shown: ScreenBox, x: f32, y: f32, density: f32) -> TransformHandle {
+    if inside(&shown.corners, x, y) && short_side(&shown) < TINY_BOX_SIDE * density {
+        return TransformHandle::Move;
+    }
     let point = |v: &[f32], i: usize| Some((*v.get(2 * i)?, *v.get(2 * i + 1)?));
     let mut nodes =
         vec![(TransformHandle::Rotate, point(&shown.rotate, 0)), (TransformHandle::TurnBox, point(&shown.turn, 0))];
@@ -1452,5 +1468,27 @@ mod handles {
         assert_eq!(handle_at(roomy.clone(), diag, diag, 1.0), TransformHandle::Corner { index: 0 });
         assert_eq!(handle_at(roomy.clone(), -diag, -diag, 1.0), TransformHandle::Corner { index: 0 });
         assert_eq!(handle_at(roomy, 200.0, 200.0, 1.0), TransformHandle::Move);
+    }
+
+    /// A tiny box — a small selection shown small — moves wherever inside it the pen lands,
+    /// even on a corner: the move strip a shrunken reach would leave is too narrow to aim at,
+    /// so its nodes are taken from outside, where the full reach stands, or after zooming in.
+    #[test]
+    fn a_tiny_box_moves_wherever_inside_it_the_pen_lands() {
+        let view = vec![1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+        let tiny = screen_box(vec![0.0, 0.0, 30.0, 0.0, 30.0, 30.0, 0.0, 30.0], view.clone(), 1.0).unwrap();
+        for (x, y) in [(15.0, 15.0), (3.0, 3.0), (27.0, 4.0), (15.0, 3.0), (4.0, 26.0)] {
+            assert_eq!(handle_at(tiny.clone(), x, y, 1.0), TransformHandle::Move, "({x}, {y})");
+        }
+        // from outside, the corner and the rotate node are still taken as before
+        assert_eq!(handle_at(tiny.clone(), -10.0, -8.0, 1.0), TransformHandle::Corner { index: 0 });
+        let rotate = tiny.rotate.clone();
+        assert_eq!(handle_at(tiny, rotate[0], rotate[1], 1.0), TransformHandle::Rotate);
+
+        // a tiny-but-long box likewise: inside near its corner moves, outside beside it scales
+        let sliver = screen_box(vec![0.0, 0.0, 20.0, 0.0, 20.0, 200.0, 0.0, 200.0], view, 1.0).unwrap();
+        assert_eq!(handle_at(sliver.clone(), 3.0, 5.0, 1.0), TransformHandle::Move);
+        assert_eq!(handle_at(sliver.clone(), 10.0, 100.0, 1.0), TransformHandle::Move);
+        assert_eq!(handle_at(sliver, -25.0, 100.0, 1.0), TransformHandle::Edge { index: 3 });
     }
 }

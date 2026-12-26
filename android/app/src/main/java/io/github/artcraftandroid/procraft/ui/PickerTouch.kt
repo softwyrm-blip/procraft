@@ -23,6 +23,38 @@ internal fun discSnapHolds(snapped: Boolean, dragged: Float, touchSlop: Float): 
     snapped && dragged <= touchSlop
 
 /**
+ * The shortest gap (milliseconds) between a disc tap lifting and the next touch landing that can
+ * still be a deliberate double-tap. A pen that drops out mid-drag and reconnects does so almost
+ * at once; a hand lifting and tapping again takes longer. Android's own double-tap minimum is
+ * 40ms, so this floors it a little higher and still leaves a fast deliberate double-tap room.
+ */
+internal const val DISC_DOUBLE_TAP_MIN_GAP_MS = 50L
+
+/**
+ * Whether a touch on a disc picker counts as the first tap of a possible double-tap: it stayed
+ * within the touch slop ([moved] false) and it was brief. A slow drag that happens to stay near
+ * where it landed — or a pen held on the disc before it drops out — is no tap, however still it
+ * was, so its lift must not arm the snap for the touch that follows.
+ */
+internal fun discTapArmsSnap(durationMs: Long, moved: Boolean, doubleTapTimeoutMs: Long): Boolean =
+    !moved && durationMs in 0..doubleTapTimeoutMs
+
+/**
+ * Whether this touch is the second tap of a deliberate double-tap on a disc picker, snapping the
+ * colour: it landed near the first tap ([distance] within twice the touch slop) after a real
+ * lift-and-tap gap — more than [minGapMs], so a pen reconnecting at once after dropping out is
+ * not mistaken for it — and within [doubleTapTimeoutMs] of the first tap lifting.
+ */
+internal fun discDoubleTapSnaps(
+    gapMs: Long,
+    distance: Float,
+    touchSlop: Float,
+    minGapMs: Long,
+    doubleTapTimeoutMs: Long,
+): Boolean =
+    gapMs > minGapMs && gapMs <= doubleTapTimeoutMs && distance <= touchSlop * 2
+
+/**
  * Whether two fingers on a disc picker are a pinch yet: their spread has changed by more than
  * [touchSlop] (pixels) from [startSpread] (the spread when the second finger landed). A second
  * finger merely landing — a palm's edge, a stray touch — is not a pinch, and must not put the
