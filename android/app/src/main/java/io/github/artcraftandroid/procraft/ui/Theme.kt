@@ -10,14 +10,15 @@ import androidx.compose.ui.unit.dp
 import io.github.artcraftandroid.procraft.core.InterfacePart
 import io.github.artcraftandroid.procraft.core.interfacePartsFit
 
-/** The interface's colour theme: Soft Blossom (rose), Bluebell (blue), Matcha (green), Peach Oolong (peach), Taro Milk (taro) or Rainbow Sorbet (rainbow), switched in Prefs › Theme. */
+/** The interface's colour theme: Soft Blossom (rose), Bluebell (blue), Matcha (green), Peach Oolong (peach), Taro Milk (taro), Rainbow Sorbet (rainbow) or Honey Yuzu (yuzu), switched in Prefs › Theme. */
 enum class PcTheme(val key: String) {
     BLOSSOM("blossom"),
     BLUEBELL("bluebell"),
     MATCHA("matcha"),
     PEACH("peach"),
     TARO("taro"),
-    RAINBOW("rainbow");
+    RAINBOW("rainbow"),
+    YUZU("yuzu");
 
     companion object {
         // "caramel" and "mint" were themes of their own until the owner dropped them (caramel sat
@@ -48,6 +49,7 @@ object Pc {
             PcTheme.PEACH -> if (light) Color(0xFFB5653E) else Color(0xFFCB8155)
             PcTheme.TARO -> if (light) Color(0xFF7A5AA8) else Color(0xFFA284D3)
             PcTheme.RAINBOW -> if (light) Color(0xFF6F79B8) else Color(0xFF828DD0)
+            PcTheme.YUZU -> if (light) Color(0xFF96690A) else Color(0xFFB57F1F)
         }
 
     /** A channel of [colour] (0xRRGGBB) at [shift]. */
@@ -112,6 +114,8 @@ object Pc {
                 if (asLight) mixed(0x40334A, 0xF7EEF8, t) else mixed(0x1B1524, 0xF1EAF6, t)
             PcTheme.RAINBOW ->
                 if (asLight) mixed(0x453F54, 0xFBF5F2, t) else mixed(0x201C2B, 0xF3EEF5, t)
+            PcTheme.YUZU ->
+                if (asLight) mixed(0x4A3B22, 0xFCF6E3, t) else mixed(0x241A0E, 0xF7EED6, t)
         }
         return Color((a.toLong() shl 24) or mapped.toLong())
     }
@@ -232,6 +236,7 @@ object Pc {
         PcTheme.PEACH -> fixed(0xFF75472C, 0xFFEAA67D)
         PcTheme.TARO -> fixed(0xFF4E3B70, 0xFFC3A8E6)
         PcTheme.RAINBOW -> fixed(0xFF4A4480, 0xFFABB9E6)
+        PcTheme.YUZU -> fixed(0xFF6B551F, 0xFFD9B356)
     }
 
     /** A picked (not current) layer's row: a lighter tint of the same family, so both read apart from plain rows. */
@@ -242,6 +247,7 @@ object Pc {
         PcTheme.PEACH -> fixed(0xFF5C3925, 0xFFEFBC9D)
         PcTheme.TARO -> fixed(0xFF3E2F5C, 0xFFD3BDEB)
         PcTheme.RAINBOW -> fixed(0xFF3F3A68, 0xFFC7D1F0)
+        PcTheme.YUZU -> fixed(0xFF57451F, 0xFFE6C87C)
     }
 
     /** Text and glyphs on [SelectedRow] and [PickedRow]. */
@@ -252,6 +258,7 @@ object Pc {
         PcTheme.PEACH -> fixed(0xFFFFE2CD, 0xFF5A2A10)
         PcTheme.TARO -> fixed(0xFFEADCFA, 0xFF2E1F52)
         PcTheme.RAINBOW -> fixed(0xFFE6E4FF, 0xFF232C55)
+        PcTheme.YUZU -> fixed(0xFFF7EED6, 0xFF4A3208)
     }
 
     /** The bar at the left of the selected layer row: a soft vertical rainbow for Rainbow Sorbet, the accent for the rest. */
@@ -273,6 +280,7 @@ object Pc {
         PcTheme.PEACH -> Color(0xE6F5E1D5)
         PcTheme.TARO -> Color(0xE6EFE6F8)
         PcTheme.RAINBOW -> Color(0xE6F3ECEF)
+        PcTheme.YUZU -> Color(0xE6F8EFD2)
     } else themed(if (theme == PcTheme.MATCHA) 0xD91C1C1C else 0xE61C1C1C, asLight = false)
     val BarText: Color get() = pick(0xFFAAAAAA, 0xFF3B3B3B)
     // the tools' glyphs: a muted tint of the theme's own accent, so the row reads as one family
@@ -283,6 +291,7 @@ object Pc {
         PcTheme.PEACH -> fixed(0xFFE3C0AA, 0xFF9A6548)
         PcTheme.TARO -> fixed(0xFFA48CC4, 0xFF8A6FA8)
         PcTheme.RAINBOW -> fixed(0xFF9B93B4, 0xFF857C9B)
+        PcTheme.YUZU -> fixed(0xFFD8C08A, 0xFF7A6742)
     }
     val BarGlyphSelected: Color get() = tinted(Color(0xFF0076FD))
     val ActionDisc: Color get() = pick(0xFF141414, 0xFFEDEDED)
@@ -294,6 +303,7 @@ object Pc {
         PcTheme.PEACH -> fixed(0xFFF2C9A9, 0xFFC28258)
         PcTheme.TARO -> fixed(0xFFB79AE0, 0xFF9B7CC4)
         PcTheme.RAINBOW -> fixed(0xFFA8AEDC, 0xFF8E96C8)
+        PcTheme.YUZU -> fixed(0xFFE8C877, 0xFFB08A3E)
     }
     val BarHeight = 44.dp
     val BarMargin = 40.dp
@@ -416,6 +426,7 @@ object Pc {
         PcTheme.PEACH -> Color(0xF0F7E5DA)
         PcTheme.TARO -> Color(0xF0EFE4F8)
         PcTheme.RAINBOW -> Color(0xF0F3ECEF)
+        PcTheme.YUZU -> Color(0xF0F7EBC8)
     } else themed(0xE7171717, asLight = false)
     val SliderTrack: Color get() {
         val base = if (light) when (theme) {
@@ -425,6 +436,7 @@ object Pc {
             PcTheme.PEACH -> Color(0xF2EBC8B4)
             PcTheme.TARO -> Color(0xF2DCCFEE)
             PcTheme.RAINBOW -> Color(0xF2E7DFEC)
+            PcTheme.YUZU -> Color(0xF2EAD9A8)
         } else themed(0xC93E3E3E, asLight = false)
         return trackLook(base, sliderLook)
     }
@@ -450,6 +462,7 @@ object Pc {
         PcTheme.PEACH -> Color(0x334A3228)
         PcTheme.TARO -> Color(0x3340334A)
         PcTheme.RAINBOW -> Color(0x33453F54)
+        PcTheme.YUZU -> Color(0x334A3B22)
     } else themed(0x28000000, asLight = false)
     val SliderEdgeWidth = 0.5.dp
     // a frosted-glass thumb: translucent white with an accent rim, so it stays soft yet visible on any track
@@ -475,6 +488,7 @@ object Pc {
         PcTheme.PEACH -> 22.dp
         PcTheme.TARO -> 24.dp
         PcTheme.RAINBOW -> 24.dp
+        PcTheme.YUZU -> 23.dp
     }
     val SliderWidth = 40.dp
     val SliderHeight = 170.dp
@@ -485,6 +499,7 @@ object Pc {
         PcTheme.PEACH -> 14.dp
         PcTheme.TARO -> 16.dp
         PcTheme.RAINBOW -> 17.dp
+        PcTheme.YUZU -> 15.dp
     }
 
     /** The soft pill behind a selected tool button: the theme's accent, light enough to keep the glyph clear. */
@@ -498,6 +513,7 @@ object Pc {
         PcTheme.PEACH -> 13.dp
         PcTheme.TARO -> 15.dp
         PcTheme.RAINBOW -> 16.dp
+        PcTheme.YUZU -> 15.dp
     }
     val ThumbWidth = 32.dp
     val ThumbHeight = 18.dp

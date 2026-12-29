@@ -756,6 +756,7 @@ fun BrushSlider(value: Float, onChange: (Float) -> Unit, modifier: Modifier = Mo
                     drawPath(knob, Color.Black.copy(alpha = 0.06f))
                 }
                 drawPath(knob, Pc.SliderThumb)
+                themeThumbHighlight(knobRect)
                 val rimBrush = themeThumbRimBrush(knobRect)
                 if (rimBrush != null) {
                     drawPath(knob, rimBrush, style = Stroke(width = 1.3.dp.toPx()))

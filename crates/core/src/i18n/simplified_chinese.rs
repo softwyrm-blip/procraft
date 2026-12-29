@@ -693,6 +693,7 @@ pub(super) const MESSAGES: &super::Messages = &[
     ("History", "历史记录"),
     ("Hold duration", "停留时长"),
     ("Hold the puck to keep where it copies from", "握住球盘,保持它从哪里复制"),
+    ("Honey Yuzu", "蜂蜜柚子"),
     ("Horizontal", "水平"),
     ("Hover", "悬停"),
     ("Hover fill", "悬停填充"),

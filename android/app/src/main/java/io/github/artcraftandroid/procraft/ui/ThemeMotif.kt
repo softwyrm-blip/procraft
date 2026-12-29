@@ -98,6 +98,12 @@ internal fun themeThumbPath(rect: Rect): Path {
             val h = rect.height * 0.80f
             path.addOval(Rect(rect.left, midY - h / 2f, rect.right, midY + h / 2f))
         }
+        PcTheme.YUZU -> {
+            // a honey drop: a wide, soft ellipse (30x15dp in the 32x18dp thumb box)
+            val h = rect.height * 0.84f
+            val w = rect.width * 0.94f
+            path.addOval(Rect(rect.center.x - w / 2f, midY - h / 2f, rect.center.x + w / 2f, midY + h / 2f))
+        }
     }
     return path
 }
@@ -140,6 +146,14 @@ internal fun DrawScope.themeSliderWash(path: Path) {
             0f to Color.Transparent,
             0.52f to Pc.Accent.copy(alpha = 0.10f),
             1f to Pc.Accent.copy(alpha = 0.34f),
+            startY = 0f,
+            endY = h,
+        )
+        // honey settling in the track: pale at the top, deepening to the foot
+        PcTheme.YUZU -> Brush.verticalGradient(
+            0f to Color.White.copy(alpha = 0.38f),
+            0.45f to Pc.Accent.copy(alpha = 0.12f),
+            1f to Pc.Accent.copy(alpha = 0.38f),
             startY = 0f,
             endY = h,
         )
@@ -221,7 +235,43 @@ private fun DrawScope.rainbowArc(c: Offset, r: Float) {
     }
 }
 
-/** The brush library's Favourites row mark, drawn in the current theme's motif (blossom, sparkle, leaf, peach, taro or a rainbow). */
+/** Honey Yuzu's thumb highlight: a small bright dot near the drop's top left, as light on honey; nothing on the other themes. */
+internal fun DrawScope.themeThumbHighlight(rect: Rect) {
+    if (Pc.theme != PcTheme.YUZU) return
+    drawCircle(
+        color = Color.White.copy(alpha = 0.85f),
+        radius = rect.height * 0.09f,
+        center = Offset(rect.center.x - rect.width * 0.28f, rect.center.y - rect.height * 0.18f),
+    )
+}
+
+/** A yuzu slice: a rind ring with six segments and a little leaf on top. */
+private fun DrawScope.yuzuSlice(c: Offset, r: Float, ink: Color) {
+    val centre = Offset(c.x, c.y + r * 0.1f)
+    val radius = r * 0.8f
+    drawCircle(ink, radius = radius, center = centre, style = Stroke(width = r * 0.2f))
+    for (k in 0 until 6) {
+        rotate(degrees = k * 60f + 30f, pivot = centre) {
+            drawLine(
+                ink.copy(alpha = ink.alpha * 0.85f),
+                Offset(centre.x, centre.y - radius * 0.18f),
+                Offset(centre.x, centre.y - radius * 0.82f),
+                strokeWidth = r * 0.13f,
+                cap = StrokeCap.Round,
+            )
+        }
+    }
+    drawCircle(ink, radius = r * 0.13f, center = centre)
+    rotate(degrees = 42f, pivot = Offset(c.x + r * 0.3f, c.y - r * 0.72f)) {
+        drawOval(
+            ink.copy(alpha = (ink.alpha * 1.15f).coerceAtMost(1f)),
+            topLeft = Offset(c.x + r * 0.14f, c.y - r * 1.08f),
+            size = Size(r * 0.32f, r * 0.64f),
+        )
+    }
+}
+
+/** The brush library's Favourites row mark, drawn in the current theme's motif (blossom, sparkle, leaf, peach, taro, a rainbow or a yuzu slice). */
 @Composable
 internal fun ThemeFavoritesIcon(tint: Color, modifier: Modifier = Modifier, size: Dp = 23.dp) {
     Canvas(modifier.size(size)) {
@@ -234,6 +284,7 @@ internal fun ThemeFavoritesIcon(tint: Color, modifier: Modifier = Modifier, size
             PcTheme.PEACH -> peach(c, r, tint)
             PcTheme.TARO -> taro(c, r, tint)
             PcTheme.RAINBOW -> rainbowArc(c, r)
+            PcTheme.YUZU -> yuzuSlice(c, r, tint)
         }
     }
 }
