@@ -182,6 +182,20 @@ internal fun CoroutineScope.launchToEnd(work: suspend () -> Unit): Job =
 /** Whether [b] is the brush in use ([current]): the one the library shows highlighted, and opens in the studio when tapped. */
 internal fun isBrushInUse(b: BrushInfo, current: BrushInfo?): Boolean = current != null && current.set == b.set && current.index == b.index
 
+/**
+ * The set the brush library opens on, from the set it last showed ([shownSet]): the current
+ * brush's own set ([currentSet]), unless a view was shown ([RECENT_SET] or [FAVORITES_SET]) and
+ * the current brush is listed in it ([currentListed]), when the view stays. A view the current
+ * brush isn't in would open with nothing highlighted and the brush nowhere to be found, so it
+ * gives way to the brush's own set. No brush yet: the set last shown stands.
+ */
+internal fun libraryOpensOn(shownSet: Int, currentSet: Int?, currentListed: Boolean): Int = when {
+    currentSet == null -> shownSet
+    shownSet >= 0 -> currentSet
+    currentListed -> shownSet
+    else -> currentSet
+}
+
 enum class Panel { NONE, LAYERS, COLOR, BRUSHES, ACTIONS, ADJUSTMENTS }
 
 /**
@@ -9489,11 +9503,19 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * The brush library opens, from its tool's button, a gesture or the QuickMenu alike: on the current brush's set,
-     * or on the Recent set if it was shown (read again), not on a set tapped last time that the brush didn't come from.
+     * or on the Recent or Favourites set if it was shown (read again) and the current brush is in it, not on a set
+     * tapped last time that the brush didn't come from, nor on a view the brush isn't listed in (see [libraryOpensOn]).
      */
     private fun libraryOpens() {
-        if (shownSet >= 0) currentBrush?.let { shownSet = it.set.toInt() }
+        val current = currentBrush
+        if (shownSet == FAVORITES_SET) favoriteBrushes = session?.favoriteBrushes().orEmpty()
         readRecentBrushes()
+        val listed = current != null && when (shownSet) {
+            FAVORITES_SET -> isBrushFavorite(current)
+            RECENT_SET -> recentBrushes.any { it.set == current.set && it.index == current.index }
+            else -> false
+        }
+        shownSet = libraryOpensOn(shownSet, current?.set?.toInt(), listed)
     }
 
     /** The modes open now, as the core's [modeSwitch] takes them. */
