@@ -3,5 +3,5 @@
   "tag": "theme-0.0.9-theme.44-44",
   "apkUrl": "https://github.com/softwyrm-blip/procraft/releases/download/theme-0.0.9-theme.44-44/procraft-theme-0.0.9-theme.44-arm64.apk",
   "sha256": "72649c93e1e5e87955112e0c633d5e9f3e34343da640ed0a49a19cab9f42e664",
-  "notes": "主题改版：奶油玫瑰 / 铃兰蓝 / 抹茶奶绿 / 蜜桃乌龙 / 香芋奶盖 / 彩虹雪酪 / 蜂蜜柚子，可在 扳手 › 偏好设置 › 主题 切换。"
+  "notes": "阶段汇总版：七个主题（奶油玫瑰/铃兰蓝/抹茶奶绿/蜜桃乌龙/香芋奶盖/彩虹雪酪/蜂蜜柚子）、简体中文补齐、笔刷收藏、应用内更新，以及取色/色盘/选区拖动/笔刷库打开页等修复。本版：笔刷库记住收藏页偏好，切回已收藏笔刷的工具时自动回收藏页。"
 }
